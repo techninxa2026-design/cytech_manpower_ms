@@ -147,14 +147,28 @@ class _MainShellState extends State<MainShell>{
       Padding(padding:const EdgeInsets.fromLTRB(19,0,19,30),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           if(store.hasEngineerRole&&store.engineerPendingAttendance.isNotEmpty)...[
-            CyCard(onTap:()=>setState(()=>tab=5),child:Row(children:[
-              const Icon(Icons.pending_actions_rounded,color:cyOrange,size:26),const SizedBox(width:10),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(store.engineerPendingAttendance.length.toString()+' attendance approval(s) pending',
-                  style:const TextStyle(color:cyNavy,fontSize:13,fontWeight:FontWeight.w900)),
-                const Text('Review your assigned groups',style:TextStyle(color:cyMuted,fontSize:11)),
-              ])),const Icon(Icons.chevron_right_rounded,color:cyOrange),
-            ])),
+            Semantics(button:true,child:Material(
+              key:const Key('pending_approval_warning'),
+              color:const Color(0xFFB91C1C),borderRadius:BorderRadius.circular(17),
+              clipBehavior:Clip.antiAlias,
+              child:InkWell(onTap:()=>setState(()=>tab=5),child:Padding(
+                padding:const EdgeInsets.all(15),child:Row(children:[
+                  Container(padding:const EdgeInsets.all(9),
+                    decoration:BoxDecoration(color:const Color(0x33FFFFFF),
+                      borderRadius:BorderRadius.circular(12)),
+                    child:const Icon(Icons.warning_amber_rounded,color:Colors.white,size:26)),
+                  const SizedBox(width:11),
+                  Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    const Text('ACTION REQUIRED',style:TextStyle(color:Colors.white,
+                      fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1)),
+                    const SizedBox(height:5),
+                    Text(store.engineerPendingAttendance.length.toString()+' attendance approval(s) pending',
+                      style:const TextStyle(color:Colors.white,fontSize:14,fontWeight:FontWeight.w900)),
+                    const SizedBox(height:4),
+                    const Text('Review your assigned groups',style:TextStyle(
+                      color:Color(0xFFFFE4E6),fontSize:11)),
+                  ])),const Icon(Icons.chevron_right_rounded,color:Colors.white),
+                ]))))),
             const SizedBox(height:16),
           ],
           const Text('QUICK OPERATIONS',style:TextStyle(color:cyOrange,

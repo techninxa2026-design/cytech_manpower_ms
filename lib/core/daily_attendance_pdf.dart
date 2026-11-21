@@ -25,6 +25,8 @@ class DailyAttendancePdf {
     return 'Archived group';
   }
 
+  static PdfColor approvalColor(bool approved)=>PdfColor.fromHex(approved?'#137A4B':'#B91C1C');
+
   static String filename(String date)=>'Cytech_Attendance_'+date+'.pdf';
   static String _time(String value)=>value.replaceFirst('T',' ').split('.').first;
 
@@ -110,8 +112,9 @@ class DailyAttendancePdf {
             (a.permit==null?'':!includePermits?' (photo excluded by selection)':
               permits.containsKey(a.id)?' (photo in appendix)':' (photo unavailable or unreadable)'),style:body),
           pw.SizedBox(height:5),
-          pw.Text(a.approvals.isEmpty?'Engineer approval: Not yet approved':
-            'Engineer approval: ENGINEER APPROVED',style:bold),
+          pw.Text(a.approvals.isEmpty?'Engineer approval: NOT YET APPROVED':
+            'Engineer approval: ENGINEER APPROVED',style:pw.TextStyle(
+              color:approvalColor(a.approvals.isNotEmpty),fontSize:11,fontWeight:pw.FontWeight.bold)),
           for(final approval in a.approvals.values)
             pw.Text(approval.engineerName+' | '+_time(approval.approvedAt),style:small),
           pw.Text('Pending assigned engineers: '+(

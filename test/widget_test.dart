@@ -290,22 +290,25 @@ void main(){
     // Engineer of Site Alpha, supervisor of Warehouse. Legacy sample is pending.
     final report=store.engineerPendingAttendance.first;
     await tester.pumpWidget(MyApp(store:store));await tester.pumpAndSettle();
+    final warning=find.byKey(const Key('pending_approval_warning'));
+    await tester.scrollUntilVisible(warning,150,scrollable:find.byType(Scrollable).first);
+    expect(tester.widget<Material>(warning).color,const Color(0xFFB91C1C));
     expect(find.byKey(const Key('dock_5')),findsOneWidget);
     await tester.tap(find.byKey(const Key('dock_5')));await tester.pumpAndSettle();
     expect(find.text('Approvals'),findsWidgets);
     expect(find.byKey(const Key('approval_pending_tab')),findsOneWidget);
-    final review=find.text('Review & approve');
-    await tester.scrollUntilVisible(review.first,180,scrollable:find.descendant(
+    final review=find.byKey(ValueKey('engineer_review_'+report.id));
+    await tester.scrollUntilVisible(review,180,scrollable:find.descendant(
       of:find.byKey(const Key('engineer_approval_list')),matching:find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
-    await tester.tap(review.first);await tester.pumpAndSettle();
+    await tester.tap(review);await tester.pumpAndSettle();
     expect(find.byType(AttendanceRecordDetail),findsOneWidget);
     await tester.tap(find.byKey(const Key('approve_attendance')));await tester.pumpAndSettle();
     await tester.tap(find.text('Confirm approval'));await tester.pumpAndSettle();
     expect(store.attendanceById(report.id)!.approvals.containsKey('fahim'),isTrue);
     expect(find.byKey(const Key('approve_attendance')),findsNothing);
     final approvalText=find.text('ENGINEER APPROVED');
-    await tester.scrollUntilVisible(approvalText.first,120,scrollable:find.descendant(
+    await tester.scrollUntilVisible(approvalText,120,scrollable:find.descendant(
       of:find.byType(AttendanceRecordDetail),matching:find.byType(Scrollable)).first);
     expect(approvalText,findsWidgets);
     await tester.pageBack();await tester.pumpAndSettle();
@@ -335,6 +338,10 @@ void main(){
     final selected=DailyAttendancePdf.records(store,'2026-11-22',groupId:'group-1').single;
     expect(selected.approvals['fahim']?.engineerName,'Fahim Ahmed');
     expect(selected.totalOvertime,1);
+    final green=DailyAttendancePdf.approvalColor(true);
+    final red=DailyAttendancePdf.approvalColor(false);
+    expect(green.green,greaterThan(green.red));
+    expect(red.red,greaterThan(red.green));
     final pdf=await DailyAttendancePdf.build(store,'2026-11-22');
     final noPhotos=await DailyAttendancePdf.build(store,'2026-11-22',includePermits:false);
     expect(String.fromCharCodes(pdf.take(5)),'%PDF-');

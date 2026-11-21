@@ -84,6 +84,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
           AttendanceApprovalSummary(store:s,reportId:a.id,compact:true),
           const SizedBox(height:10),
           SizedBox(width:double.infinity,child:OutlinedButton.icon(
+            key:ValueKey('engineer_review_'+a.id),
             onPressed:()=>_open(context,a),icon:Icon(completed?Icons.visibility_outlined:Icons.fact_check_rounded,size:17),
             label:Text(completed?'View approval':'Review & approve'))),
         ]))),
