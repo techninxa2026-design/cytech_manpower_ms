@@ -1,105 +1,65 @@
-# Cytech Manpower Management System — Flutter Android v5
+# Cytech Manpower Management — connected Android client
 
-The approved Cytech Engineering mobile UI has been implemented as a fully interactive, **offline-only Android prototype**. It uses the real Cytech orange/navy branding and custom icon. No domain, cloud server or database is required to review the workflows.
+The Cytech Manpower Android application is a Flutter client for the **same** workforce system as the ASP.NET Core MVC portal hosted at **https://cytechbd.com/manpower**.
 
-## Run on Android
+**Integration status:** This branch contains the production client integration and must pass Flutter CI, a connected API smoke test, and physical-device acceptance tests before release. It is NOT safe to assume a debug APK is production ready simply because it builds. See the matching backend pull request in `techninxa2026-design/techninxa_web`.
 
-```powershell
-git pull --ff-only origin main
+## Architecture
+
+- Central SQL Server records: workers, team/group assignments, chat, notices, complaints, 5-digit Work Permit scans, attendance, individual engineer approvals and gross payroll.
+- Android API: `https://cytechbd.com/api/v1/manpower` (HTTPS mandatory). No embedded SQL credentials and no database port published.
+- Real worker name/username/password verification by ASP.NET Identity PasswordHasher.
+- Each login receives a server-issued revocable bearer token; only a hash is stored on the server, and the device holds the token in encrypted storage (flutter_secure_storage).
+- Global **Manpower Admin** is granted/revoked by the corporate site administrator from the web portal, independent from corporate site administrator credentials. Per-group roles: **Supervisor**, **Engineer**, **Member**. The same user may have different group roles. Backend enforces all permissions, not UI buttons.
+- Live screens use `ProductionAppStore` plus `ManpowerApi`. The old `AppStore` contains offline seed records only as a **test fixture** for existing widget tests; it is NOT instantiated in `lib/main.dart`.
+- Online data refresh on login, successful writes, and periodic polling. Offline server writes are not queued or silently treated as completed; a network failure must display an error.
+
+## Run
+
+```bash
 flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter run
+flutter build apk --debug
 ```
 
-The Android CI workflow also produces an installable debug APK in **GitHub → Actions → Flutter Android CI → Artifacts** when the build passes.
+Default API URL is `https://cytechbd.com/api/v1/manpower`; a trusted test environment can be selected via `--dart-define=CYTECH_MANPOWER_API_BASE=https://staging.example/api/v1/manpower`. A physical Android phone must have internet access and trust the server's HTTPS certificate. Do not disable TLS certificate validation.
 
-## Features
+The debug APK in GitHub Actions is for testing only. A signed production APK/AAB requires the company's own signing keys and real-device testing. Do not commit keystores, passwords or tokens.
 
-- Cytech branded splash screen, public registration and sign-in demo screens. Sign-in bypasses verification for this preview. Passwords are not checked, stored, or sent anywhere.
-- Admin dashboard, custom five-item floating navigation dock with orange active state, group management, team management, profile access, and quick operations.
-- Team creation and editing: multiple registered users can belong to multiple teams.
-- Group creation/editing with optional gallery cover; absent image uses a custom illustrated badge.
-- Assign team members to group with a date and **Supervisor / Engineer / Member** group role.
-- Local group chat for assigned people; highlighted attendance and complaint cards; dedicated Notices, Issues and People tabs.
-- Attendance: supervisor and admin record present/absent, individual working hours in 0.5h increments, date, normal 8-hour day and hours over 8 as overtime. Detailed worker-by-worker attendance can be viewed by all assigned group members.
-- Public work notices: Admin and any assigned Supervisor can select multiple workers across teams, specify company, work site, date, reporting time and instructions. Only selected members, the publisher and Admin can see the notice.
-- Engineer text complaints: assigned engineers create highlighted complaints; Admin and group Supervisor can mark Open, Under Review or Resolved.
-- Accounts (Admin only): create/edit registered worker profiles with an agreed hourly wage in BDT; monthly payroll with a month picker and group filter; regular hours/pay, overtime hours/pay, gross wages, worker statements and attendance ledger.
-- PDF: generates a multi-page A4 gross wage register and opens Android’s **Share / Save to Files** system dialog via the printing plugin. The file name follows `Cytech_Payroll_YYYY-MM.pdf`.
-- Overtime multiplier: configurable by Admin as 1.0×, 1.5× or 2.0×. The default is 1.0× and applies only to newly published reports.
+## App/web feature parity
 
-## Accounting rules
+| Area | Android operation | Production web/API behavior |
+| --- | --- | --- |
+| Login/registration | Password required, no quick-demo access | SQL-backed users, password hash, revocable mobile sessions |
+| Manpower Admin | Workers and wage rates, teams, groups, group roles | Globally granted via corporate admin; API 403 for unauthorized writes |
+| Group roles | Supervisor / Engineer / Member | Group-scoped authorization checked per request |
+| Team/group management | Create/edit teams, group cover image, assignments, archive | SQL transactions/constraints, protected private group image, historical attendance retained |
+| Chat/complaints | Chat, engineer complaints, supervisor resolution | SQL events and complaints scoped to assigned groups |
+| Work notices | Target users across teams; company, location, time/date | Only chosen recipients, author, and Admin may see |
+| Attendance | Work Permit photo required; verify 5-digit printed code | Server reruns OCR, validates photo and submitted code, snapshots wage rates, preserves superseded reports |
+| Engineer approval | Independently approves current group attendance | Cannot approve twice or approve own report; revised report requires fresh approval |
+| Accounts and daily records | 8h regular plus overtime; admin records and PDF | SQL payroll and print views; evidence access authenticated; wages private |
+| Payroll | Estimated gross wages & PDF/share | Historical rate snapshots; not a payslip or payment confirmation |
 
-For each present worker per attendance shift:
+## First real admin
 
-```text
-regular_hours = min(hours_worked, 8)
-overtime_hours = max(hours_worked - 8, 0)
-regular_pay = regular_hours * hourly_rate_at_publication
-overtime_pay = overtime_hours * hourly_rate_at_publication * saved_ot_multiplier
-gross_pay = regular_pay + overtime_pay
-```
+1. Corporate administrator signs in at `https://cytechbd.com/AdminAccess`.
+2. Open `https://cytechbd.com/manpower?tab=accounts`.
+3. Create a worker with username and a strong **initial password**.
+4. In Worker rates & accounts, grant **Manpower administrator access (web and mobile)** to that worker.
+5. Use that worker's username and password in both `/manpower/login` and the Android app.
 
+**There is no predefined mobile admin password or demo admin account.** Revoking a worker's Manpower Admin role invalidates their existing mobile sessions; changing a password also revokes active mobile sessions.
 
-- Absent = 0 hours / 0 earnings.
-- 8 hours = 1 normal day; 9 hours = 8 regular hours + 1 overtime hour; under 8 hours = partial shift.
-- The newest report for each **group + date** is used in the monthly gross totals. Separate group shifts on one date remain separate entries.
-- New attendance stores a **wage-rate snapshot** and overtime multiplier. Editing a worker’s current rate does not change published payroll. Legacy reports created before v5 have no snapshot; they fall back to the current rate and should be reviewed.
-- The export is an *estimated gross wages register*, not a statutory payslip, payment approval, payment ledger or proof of disbursement.
-- No overtime premium beyond 1× is implied by default; establish and verify your real company policy before operational use.
+## Safety and release sequence
 
-## Local preview accounts
+1. Deploy and verify the web API **first**, from its merged reviewed release, using the existing `techninxa_web` Docker Compose project and verified SQL/evidence backups.
+2. Test the real APIs against an isolated environment, including authenticated access, 403 checks, OCR on the actual PTW form, supervisor attendance, engineer approvals, monthly totals, and uploads.
+3. Install the Android test APK on a physical Android device. Create separate worker accounts and verify that changes made on **web appear in app** and changes made in **app appear on web**. Test over Wi-Fi and mobile data.
+4. Verify offline behavior: no approval, wage, notice, or attendance should be reported as saved unless the server confirms it. Verify logout/password reset revoke sessions and that an unassigned worker cannot read permit photographs.
+5. Merge, sign and distribute the production Android release only after the end-to-end checks pass.
 
-| Username | Demo role |
-| --- | --- |
-| `admin` | Administrator, Accounts |
-| `ayesha` | Supervisor in Industrial Site Alpha |
-| `fahim` | Engineer in Site Alpha, Supervisor in Warehouse |
-| `nabila` | Supervisor in Project Delta |
-| `rafi` | Member |
+The old offline prototype does not sync or import stored phone-local demo data. It remains a historical development fixture and is not source-of-truth business data.
 
-Enter any password (or leave it blank); sign-in skips verification. Profile contains a demo persona switcher.
-
-## Storage and deployment warning
-
-`shared_preferences` persists local JSON records on the **same device**. It is not a cross-device database. There are no push messages, online authentication, network sync, central payroll approvals, backend role enforcement or server-side data backups. Demo role switching makes access control only illustrative. Do **not** use this version for real employee pay or confidential workforce information.
-
-When moving to a production system, implement authenticated users, a backend and database, server-side authorization, audit trails for wage/attendance edits, and legally compliant payroll validation.
-
-## Key Flutter files
-
-| Path | Purpose |
-| --- | --- |
-| `lib/core/app_store.dart` | Local models, seed data, roles, attendance, wages, public notices, persistence |
-| `lib/core/payroll.dart` | Attendance-to-monthly-gross calculations |
-| `lib/core/payroll_pdf.dart` | Offline A4 payroll PDF and Android share/save |
-| `lib/core/cytech_theme.dart` | Brand typography, logo and reusable widgets |
-| `lib/screens/entry_flow.dart` | Splash, registration and sign-in demo |
-| `lib/screens/main_shell.dart` | Premium dock, dashboard, groups, teams, profile |
-| `lib/screens/public_notices.dart` | Work notice feed, details and publishing workflow |
-| `lib/screens/accounts_page.dart` | Admin payroll overview, worker wage edits, ledger and policy |
-| `lib/screens/group_room.dart` | Chat, attendance-hours form, notices and engineer complaints |
-| `lib/screens/management_pages.dart` | Team, group and group-member editors |
-| `test/widget_test.dart` | Role, payroll, duplicate-date, PDF and widget smoke tests |
-
-
-## Work Permit scans and Attendance Records (v6 / 1.1.0)
-
-- All **new** attendance reports require a full-page photo of the five-digit Permit-to-Work form. Admins and assigned supervisors can use the Android camera or gallery. The app normalizes orientation, performs bundled Latin ML Kit OCR, locates the printed PTW serial near the upper-right PTW No. label, checks the page landmarks and number-region resolution/contrast/edge detail, then verifies the serial on a second enlarged crop. Ambiguous, incomplete, low-quality and unmatched results block publication. There is no manual permit code override.
-- The publisher reviews the complete image (pinch to zoom) and detected number crop and confirms that the code matches before publishing. The photo is saved in app-private documents storage, and the attendance record stores the relative business association, photo path, code and scan time. If attendance persistence fails, the newly saved photo is removed.
-- Admin's six-item navigation includes **Records** (Attendance Records): all reports, date and group filters, search by worker, publisher, group, date or code, verified/legacy filters, current/superseded reports, member hours and overtime, and full-page photo viewing. Old records remain available and are marked as legacy if no permit exists. Group deletion preserves attendance and its work permit evidence.
-- The supported format is the provided printed **five-digit** PTW form. A different template, cropped page, unreadable digits or multiple plausible numbers must be rejected and rescanned. OCR checks are not a guarantee of authenticity, legal validity, all handwritten details or perfect accuracy; users must visually confirm the printed code. Native camera capture/OCR needs Android-device acceptance testing. Unit tests exercise the layout matcher and publication guard; the source photo is not bundled into the repo.
-- The app is still offline/demo: scans and records exist on the device where they were published and are not synchronized with another admin's phone. Do not use this preview as a production evidence or payroll repository without authenticated server storage, backups, audit trails and access controls.
-
-## Engineer attendance approvals (1.2.0)
-
-- An account assigned as Engineer in at least one group gets a dedicated Approvals dock destination, even if it has a Supervisor role elsewhere. The Home reminder and dock badge show that engineer's outstanding current notices.
-- Only an engineer currently assigned to the report's group can approve it. Admin, Supervisor and Member roles in that group cannot approve, and the author cannot self-approve. Multiple assigned engineers approve independently.
-- Engineers review each report, members, hours, overtime and available Work Permit image, then confirm approval. Name, user ID and timestamp are saved in the original attendance record. Group chat, Notices and Admin Attendance Records render the same live approval status and names.
-- Pending and Approved tabs support date, group, worker, publisher and permit search. Corrected reports (newest report for the same group/date) require fresh approval. Superseded reports are read-only with historical approvals retained. Existing legacy reports are reviewable and do not gain fabricated permits or approvals.
-- Approvals are review acknowledgements only: existing payroll calculations are unchanged. This offline prototype persists approvals on the same device, not across phones; production authorization and synchronization still require a backend.
-
-## Daily attendance printing (1.3.0)
-
-Admin > Records > Print daily attendance (or Print day beside a date) opens a date and group selector. Print / save as PDF uses Android's native print framework; Share PDF uses Android sharing. The branded A4 report contains the latest report per group/date only, worker attendance, regular and overtime hours, publisher, permit code, engineer names and approval timestamps, pending assigned engineers, and optional full-page permit attachments. Missing legacy or unreadable images are explicitly identified. Search and permit filters do not limit the daily export; select the desired scope in the print screen. No payroll or attendance records are modified. The report is generated locally. Printer availability and Android save/share need physical-device testing.
+Related web backend contract: `MANPOWER-PRODUCTION-API.md` in the MVC repository.
