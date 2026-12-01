@@ -32,12 +32,15 @@ class _EntryFlowState extends State<EntryFlow>{
       child:Padding(padding:const EdgeInsets.symmetric(horizontal:25,vertical:24),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           const BrandLockup(dark:true),
-          SizedBox(height:bounds.maxHeight<700?40:80),
-          SizedBox(height:255,child:Stack(alignment:Alignment.center,children:[
-            Positioned(top:15,child:Container(width:226,height:226,
+          SizedBox(height:bounds.maxHeight<700?18:80),
+          SizedBox(height:bounds.maxHeight<700?182:255,child:Stack(alignment:Alignment.center,children:[
+            Positioned(top:bounds.maxHeight<700?0:15,child:Container(
+               width:bounds.maxHeight<700?175:226,height:bounds.maxHeight<700?175:226,
               decoration:BoxDecoration(shape:BoxShape.circle,
                 gradient:RadialGradient(colors:[cyOrange.withValues(alpha:.78),cyOrange.withValues(alpha:.09)])))),
-            Transform.rotate(angle:-.10,child:Container(width:251,height:145,padding:const EdgeInsets.all(17),
+            Transform.rotate(angle:-.10,child:Container(
+               width:bounds.maxHeight<700?204:251,height:bounds.maxHeight<700?128:145,
+               padding:const EdgeInsets.all(17),
               decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(23),
                 boxShadow:const [BoxShadow(color:Color(0x45000000),blurRadius:28,offset:Offset(0,16))]),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -69,7 +72,7 @@ class _EntryFlowState extends State<EntryFlow>{
                 ])
               ]))),
             Positioned(bottom:0,right:0,child:Transform.rotate(angle:.09,child:Container(
-              width:205,padding:const EdgeInsets.all(14),
+              width:bounds.maxHeight<700?182:205,padding:const EdgeInsets.all(14),
               decoration:BoxDecoration(color:const Color(0xFF183951),
                 border:Border.all(color:Colors.white24),borderRadius:BorderRadius.circular(16)),
               child:const Row(children:[
@@ -82,7 +85,7 @@ class _EntryFlowState extends State<EntryFlow>{
                 ]))
               ])))),
           ])),
-          const SizedBox(height:35),
+          SizedBox(height:bounds.maxHeight<700?18:35),
           const Text('YOUR PEOPLE.\nONE POWERFUL\nWORKSPACE.',style:TextStyle(
             color:Colors.white,fontSize:33,height:1.12,letterSpacing:-1.6,fontWeight:FontWeight.w900)),
           const SizedBox(height:13),
