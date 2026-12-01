@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import 'management_pages.dart';
 import 'group_room.dart';
@@ -405,11 +406,11 @@ class _MainShellState extends State<MainShell>{
       ])),
       const BrandMark(size:28),
     ])),
-    const SectionTitle('Demo persona switcher'),
-    const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
+    if(store is! ProductionAppStore)const SectionTitle('Demo persona switcher'),
+    if(store is! ProductionAppStore)const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
       'Engineer and Member screens. This is not a production security feature.'),
-    const SizedBox(height:12),
-    for(final entry in [
+    if(store is! ProductionAppStore)const SizedBox(height:12),
+    if(store is! ProductionAppStore)for(final entry in [
       ('admin','Workspace Admin'),('ayesha','Supervisor · Site Alpha'),
       ('fahim','Engineer · Site Alpha'),('rafi','General Member'),
       ('nabila','Supervisor · Project Delta'),
@@ -430,20 +431,24 @@ class _MainShellState extends State<MainShell>{
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
-        title:const Text('Registered demo users',style:TextStyle(fontWeight:FontWeight.w800)),
+        title:Text(store is ProductionAppStore?'Registered workers':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
         trailing:Text(store.people.length.toString())),
       const Divider(),
-      const ListTile(contentPadding:EdgeInsets.zero,
-        leading:Icon(Icons.storage_outlined,color:cyOrange),
-        title:Text('Local-only data storage',style:TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:Text('This phone only. No cloud synchronization.')),
+      ListTile(contentPadding:EdgeInsets.zero,
+        leading:const Icon(Icons.storage_outlined,color:cyOrange),
+        title:Text(store is ProductionAppStore?'Cytech cloud workspace':'Local-only data storage',style:const TextStyle(fontWeight:FontWeight.w800)),
+        subtitle:Text(store is ProductionAppStore?'SQL Server · cytechbd.com · secure HTTPS':'This phone only. No cloud synchronization.')),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.logout_rounded,color:cyOrange),
         title:const Text('Sign out',style:TextStyle(fontWeight:FontWeight.w800)),
         onTap:(){
           Navigator.of(context).popUntil((route)=>route.isFirst);
-          store.signOut();
+          if(store is ProductionAppStore){
+            (store as ProductionAppStore).logout().catchError((Object e){
+              if(context.mounted)toast(context,'Logout failed: $e');
+            });
+          }else{store.signOut();}
         }),
     ])),
   ]);
