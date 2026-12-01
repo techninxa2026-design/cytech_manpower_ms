@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import 'management_pages.dart';
 import '../core/payroll.dart';
@@ -20,14 +21,19 @@ class _GroupRoomState extends State<GroupRoom>{
   final message=TextEditingController(),scroll=ScrollController();
   @override void initState(){super.initState();tab=widget.initialTab;}
   @override void dispose(){message.dispose();scroll.dispose();super.dispose();}
-  void send(){
+  Future<void> send()async{
     if(message.text.trim().isEmpty)return;
-    widget.store.postMessage(widget.groupId,message.text);
-    message.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(scroll.hasClients)scroll.animateTo(scroll.position.maxScrollExtent,
-        duration:const Duration(milliseconds:260),curve:Curves.easeOut);
-    });
+    final text=message.text;
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).sendMessageRemote(widget.groupId,text);
+      }else{widget.store.postMessage(widget.groupId,text);}
+      message.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(scroll.hasClients)scroll.animateTo(scroll.position.maxScrollExtent,
+          duration:const Duration(milliseconds:260),curve:Curves.easeOut);
+      });
+    }catch(e){if(mounted)toast(context,'Message not sent: $e');}
   }
   void navigate(Widget page)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,
@@ -65,8 +71,11 @@ class _GroupRoomState extends State<GroupRoom>{
                     FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE')),
                   ]));
                 if(yes==true&&context.mounted){
-                  Navigator.pop(context);
-                  s.deleteGroup(g.id);
+                  if(s is ProductionAppStore){
+                    try{await s.archiveGroupRemote(g.id);}
+                    catch(e){if(context.mounted)toast(context,'Could not archive group: $e');return;}
+                  }else{s.deleteGroup(g.id);}
+                  if(context.mounted)Navigator.pop(context);
                 }
               }
             },itemBuilder:(_)=>[
@@ -480,7 +489,14 @@ class _GroupRoomState extends State<GroupRoom>{
               Wrap(spacing:8,runSpacing:8,children:[
                 for(final status in ['Open','Under Review','Resolved'])
                   ChoiceChip(label:Text(status),selected:item.status==status,
-                    onSelected:(_)=>widget.store.setComplaintStatus(widget.groupId,item.id,status)),
+                    onSelected:(_)async{
+                      try{
+                        if(widget.store is ProductionAppStore){
+                          await (widget.store as ProductionAppStore)
+                            .setComplaintStatusRemote(widget.groupId,item.id,status);
+                        }else{widget.store.setComplaintStatus(widget.groupId,item.id,status);}
+                      }catch(e){if(ctx.mounted)toast(ctx,'Status not saved: $e');}
+                    }),
               ]),
             ],
             const SizedBox(height:20),
@@ -732,10 +748,15 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          key:const Key('submit_complaint'),onPressed:(){
+          key:const Key('submit_complaint'),onPressed:()async{
             if(description.text.trim().isEmpty){toast(context,'Enter your complaint before submitting');return;}
-            widget.store.sendComplaint(widget.groupId,description.text);
-            Navigator.pop(context);
+            try{
+              if(widget.store is ProductionAppStore){
+                await (widget.store as ProductionAppStore)
+                  .sendComplaintRemote(widget.groupId,description.text);
+              }else{widget.store.sendComplaint(widget.groupId,description.text);}
+              if(context.mounted)Navigator.pop(context);
+            }catch(e){if(context.mounted)toast(context,'Complaint not saved: $e');}
           },
           icon:const Icon(Icons.send_rounded),label:const Text('SUBMIT COMPLAINT')))),
     ])));
