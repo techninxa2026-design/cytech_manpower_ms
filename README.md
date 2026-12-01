@@ -16,14 +16,14 @@ The Cytech Manpower Android application is a Flutter client for the **same** wor
 
 ## Windows: run the correct Manpower Android app
 
-The **Manpower** Flutter project is \`techninxa2026-design/cytech_manpower_ms\`, not the separate **IDCOLDA Solar** project. These two apps have different Android application IDs:
+The **Manpower** Flutter project is `techninxa2026-design/cytech_manpower_ms`, not the separate **IDCOLDA Solar** project. These two apps have different Android application IDs:
 
-- Manpower: \`com.techninxa.cytech_mms\` using \`https://cytechbd.com/api/v1/manpower\`.
-- IDCOLDA: \`com.techninxa.idcolda_ms\` using the Solar backend.
+- Manpower: `com.techninxa.cytech_mms` using `https://cytechbd.com/api/v1/manpower`.
+- IDCOLDA: `com.techninxa.idcolda_ms` using the Solar backend.
 
 To set up the Manpower project on a Windows machine with PowerShell 5.1:
 
-\`\`\`powershell
+```powershell
 cd D:\
 if (!(Test-Path 'D:\cytech_manpower_ms\.git')) {
     git clone https://github.com/techninxa2026-design/cytech_manpower_ms.git D:\cytech_manpower_ms
@@ -33,17 +33,17 @@ git switch main
 git pull --ff-only origin main
 git remote -v
 .\run-manpower-windows.ps1 -Action Build
-\`\`\`
+```
 
-The script verifies the repository identity, runs \`flutter pub get\`, Flutter analysis, widget tests, and builds a test APK using the real CytechBD API. Build output: \`build\app\outputs\flutter-apk\app-debug.apk\`.
+The script verifies the repository identity, runs `flutter pub get`, Flutter analysis, widget tests, and builds a test APK using the real CytechBD API. Build output: `build\app\outputs\flutter-apk\app-debug.apk`.
 
-For a USB-connected, unlocked Android phone, run \`flutter devices\` to find its device ID, then:
+For a USB-connected, unlocked Android phone, run `flutter devices` to find its device ID, then:
 
-\`\`\`powershell
+```powershell
 .\run-manpower-windows.ps1 -Action Install -DeviceId YOUR_ANDROID_DEVICE_ID
-\`\`\`
+```
 
-Installation uses \`adb install -r\` for the **Manpower package only**. It never uninstalls either app, never clears data, and rejects a version downgrade. If Android reports \`INSTALL_FAILED_USER_RESTRICTED\`, unlock the phone, approve the USB debugging/installation prompts, and check that developer-mode USB installation is permitted by device policy. Do not bypass a device administrator restriction.
+Installation uses `adb install -r` for the **Manpower package only**. It never uninstalls either app, never clears data, and rejects a version downgrade. If Android reports `INSTALL_FAILED_USER_RESTRICTED`, unlock the phone, approve the USB debugging/installation prompts, and check that developer-mode USB installation is permitted by device policy. Do not bypass a device administrator restriction.
 
 If an installed Manpower APK has a different signing certificate or higher version code, stop. Build a properly signed update with a monotonically increasing version code; **do not uninstall the existing app** to get around these checks. The debug APK is for testing, not Play Store distribution.
 
