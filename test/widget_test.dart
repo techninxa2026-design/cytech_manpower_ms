@@ -384,7 +384,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
       home:Scaffold(body:UsersCenter(store:store))));
     await tester.pumpAndSettle();
-    expect(find.text('One workforce.\\nReal permissions.'),findsOneWidget);
+    expect(find.text('One workforce.\nReal permissions.'),findsOneWidget);
     expect(find.text('Archived QA Worker'),findsNothing);
     expect(find.text('Delete user'),findsWidgets);
   });
