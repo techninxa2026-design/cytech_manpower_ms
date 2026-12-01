@@ -65,7 +65,7 @@ class TeamDetail extends StatelessWidget{
               ]));
             if(yes==true){
               try{
-                if(store is ProductionAppStore)await store.deleteTeamRemote(teamId);
+                if(store is ProductionAppStore)await (store as ProductionAppStore).deleteTeamRemote(teamId);
                 else{store.deleteTeam(teamId);}
                 if(context.mounted)Navigator.pop(context);
               }catch(e){if(context.mounted)toast(context,'Unable to delete team: $e');}
