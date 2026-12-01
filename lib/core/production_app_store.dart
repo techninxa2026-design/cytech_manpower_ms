@@ -363,6 +363,34 @@ class ProductionAppStore extends AppStore {
   @override void setComplaintStatus(String groupId,String id,String status) =>
       _background(() => api.request('POST',
         '/groups/$groupId/complaints/$id/status',body:{'status':status}));
-  @override Future<void> approveAttendance(String reportId) async =>
-      _submit(() => api.request('POST','/attendance/$reportId/approve'));
+  @override Future<void> approveAttendance(String reportId) async {
+    await _submit(() => api.request('POST','/attendance/$reportId/approve'));
+  }
+  Future<void> sendMessageRemote(String groupId,String text) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
+  }
+  Future<void> sendComplaintRemote(String groupId,String text) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/complaints',body:{'text':text}));
+  }
+  Future<void> setComplaintStatusRemote(String groupId,String id,String status) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/complaints/$id/status',
+        body:{'status':status}));
+  }
+  Future<void> saveWorkerRemote(String id, {required String name,
+      required String username, required double rate}) async {
+    await _submit(() => api.request('POST', '/workers',
+        body:{'id':id,'name':name,'username':username,'hourlyRate':rate}));
+  }
+  Future<void> createWorkNoticeRemote({required String company, required String location,
+      required DateTime date, required String reportingTime,
+      required List<String> memberIds, String instructions=''}) async {
+    await _submit(() => api.request('POST','/notices',body:{
+      'company':company,'location':location,'date':dayKey(date),
+      'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
+    }));
+  }
+  Future<void> archiveGroupRemote(String groupId) async {
+    await _submit(() => api.request('POST','/groups/$groupId/archive'));
+  }
+
 }
