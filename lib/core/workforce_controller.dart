@@ -14,21 +14,43 @@ class WorkforceController extends GetxController {
   final RxInt activeTab = 0.obs;
   final RxString groupFilter = 'All'.obs;
   final RxString groupSearch = ''.obs;
+  String? _navigationScope;
+
+  // The same tab index can mean different screens after a role change.
+  // Track the authenticated identity and effective group roles, not just
+  // whether the number of visible tabs shrank.
+  String get _currentNavigationScope {
+    if (!store.signedIn) return 'signed-out';
+    final assignedRoles = store.visibleGroups
+        .map((group) => '${group.id}:${group.roleOf(store.currentUserId)}')
+        .toList()..sort();
+    return '${store.currentUserId}|${store.isAdmin}|${store.hasEngineerRole}|'
+        '${assignedRoles.join(',')}';
+  }
 
   @override
   void onInit() {
     super.onInit();
+    _navigationScope = _currentNavigationScope;
     store.addListener(_syncStore);
     signedIn.value = store.signedIn;
   }
 
   void _syncStore() {
     if (isClosed) return;
-    final changedLogin = signedIn.value != store.signedIn;
+    final currentScope = _currentNavigationScope;
+    final changedScope = _navigationScope != currentScope;
+    _navigationScope = currentScope;
     signedIn.value = store.signedIn;
-    // Role assignments can change remotely while the app remains open.
-    // Avoid showing an old admin page after a permission is removed.
-    if (changedLogin || activeTab.value >= visibleTabs) activeTab.value = 0;
+    // E.g. Admin tab 5 is Records, but Engineer tab 5 is Approvals.
+    // Never preserve that index across a session or permission change.
+    if (changedScope) {
+      activeTab.value = 0;
+      groupFilter.value = 'All';
+      groupSearch.value = '';
+    } else if (activeTab.value >= visibleTabs) {
+      activeTab.value = 0;
+    }
     revision.value++;
   }
 
