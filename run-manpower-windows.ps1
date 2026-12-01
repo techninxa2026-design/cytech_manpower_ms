@@ -39,16 +39,16 @@ if (!(Get-Command flutter -ErrorAction SilentlyContinue)) {
 Write-Host 'Verified project: Cytech Manpower (com.techninxa.cytech_mms)' -ForegroundColor Green
 Write-Host ('Production API: ' + $api)
 
-Invoke-Checked 'flutter' @('pub', 'get')
-Invoke-Checked 'flutter' @('analyze', '--no-fatal-infos')
-Invoke-Checked 'flutter' @('test')
+Invoke-Checked -exe 'flutter' -arguments @('pub', 'get')
+Invoke-Checked -exe 'flutter' -arguments @('analyze', '--no-fatal-infos')
+Invoke-Checked -exe 'flutter' -arguments @('test')
 
 if ($Action -eq 'Check') {
     Write-Host 'Manpower source analysis and tests passed.' -ForegroundColor Green
     exit 0
 }
 
-Invoke-Checked 'flutter' @('build', 'apk', '--debug', ('--dart-define=CYTECH_MANPOWER_API_BASE=' + $api))
+Invoke-Checked -exe 'flutter' -arguments @('build', 'apk', '--debug', ('--dart-define=CYTECH_MANPOWER_API_BASE=' + $api))
 if (!(Test-Path -LiteralPath $apk)) {
     throw ('APK missing after successful build: ' + $apk)
 }
@@ -59,7 +59,7 @@ if ($Action -eq 'Build') {
     exit 0
 }
 if ([string]::IsNullOrWhiteSpace($DeviceId)) {
-    Invoke-Checked 'flutter' @('devices')
+    Invoke-Checked -exe 'flutter' -arguments @('devices')
     throw 'Specify -DeviceId to select the correct connected Android device.'
 }
 
@@ -94,7 +94,7 @@ if ($installedVersionMatch.Success) {
 }
 
 Write-Host 'Installing Manpower only. Existing IDCOLDA data is untouched.' -ForegroundColor Cyan
-Invoke-Checked $adbExe @('-s', $DeviceId, 'install', '-r', $apk)
+Invoke-Checked -exe $adbExe -arguments @('-s', $DeviceId, 'install', '-r', $apk)
 Write-Host 'Manpower installed successfully.' -ForegroundColor Green
-Invoke-Checked $adbExe @('-s', $DeviceId, 'shell', 'monkey', '-p', 'com.techninxa.cytech_mms', '-c', 'android.intent.category.LAUNCHER', '1')
+Invoke-Checked -exe $adbExe -arguments @('-s', $DeviceId, 'shell', 'monkey', '-p', 'com.techninxa.cytech_mms', '-c', 'android.intent.category.LAUNCHER', '1')
 Write-Host 'Launched Cytech Manpower. Use your existing Manpower credentials.' -ForegroundColor Green
