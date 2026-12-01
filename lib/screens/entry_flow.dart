@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 
 class EntryFlow extends StatefulWidget{
@@ -12,7 +13,9 @@ class _EntryFlowState extends State<EntryFlow>{
   final username=TextEditingController();
   final password=TextEditingController();
   final confirmation=TextEditingController();
-  @override void dispose(){username.dispose();password.dispose();confirmation.dispose();super.dispose();}
+  final fullName=TextEditingController();
+  bool submitting=false;
+  @override void dispose(){username.dispose();password.dispose();confirmation.dispose();fullName.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     return switch(step){
       'login'=>_auth(false),
@@ -49,7 +52,7 @@ class _EntryFlowState extends State<EntryFlow>{
                 Row(children:[
                   for(final id in ['ayesha','fahim','nabila'])
                     Padding(padding:const EdgeInsets.only(right:5),
-                      child:PersonAvatar(widget.store.person(id),size:30)),
+                      child:PersonAvatar(widget.store is ProductionAppStore ? Person(id:id,name:id,username:id) : widget.store.person(id),size:30)),
                   const Spacer(),
                   const Text('06 ACTIVE',style:TextStyle(
                     color:cyOrange,fontSize:11,fontWeight:FontWeight.w900))
@@ -107,6 +110,12 @@ class _EntryFlowState extends State<EntryFlow>{
           'All your teams, groups and site updates in one place.',
           style:const TextStyle(fontSize:13,color:cyMuted,height:1.6)),
         const SizedBox(height:21),
+        if(register)...[
+          const FormLabel('Full name'),
+          TextField(controller:fullName,autofillHints:const [AutofillHints.name],
+            decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined),
+              hintText:'Your full name')),
+        ],
         const FormLabel('Username'),
         TextField(key:const Key('auth_username'),controller:username,
           textInputAction:TextInputAction.next,
@@ -125,11 +134,28 @@ class _EntryFlowState extends State<EntryFlow>{
         const SizedBox(height:26),
         SizedBox(width:double.infinity,child:FilledButton(
           key:Key(register?'register_continue':'login_continue'),
-          onPressed:(){
-            widget.store.enter(username:username.text,registering:register);
+          onPressed:submitting?null:()async{
+            if(widget.store is ProductionAppStore){
+              if(register&&password.text!=confirmation.text){
+                toast(context,'Passwords do not match.');return;
+              }
+              if(username.text.trim().isEmpty||password.text.isEmpty){
+                toast(context,'Enter your username and password.');return;
+              }
+              setState(()=>submitting=true);
+              try{
+                await (widget.store as ProductionAppStore).authenticate(
+                  username:username.text,password:password.text,
+                  name:fullName.text,registering:register);
+              }catch(e){
+                if(mounted)toast(context,e.toString());
+              }finally{if(mounted)setState(()=>submitting=false);}
+            }else{
+              widget.store.enter(username:username.text,registering:register);
+            }
           },
           child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Text(register?'CREATE ACCOUNT':'SIGN IN'),
+            Text(submitting?'CONNECTING…':register?'CREATE ACCOUNT':'SIGN IN'),
             const SizedBox(width:9),const Icon(Icons.arrow_forward_rounded,size:17)
           ]))),
         const SizedBox(height:17),
@@ -140,11 +166,11 @@ class _EntryFlowState extends State<EntryFlow>{
             child:Text(register?'Sign in':'Register'))
         ]),
         const SizedBox(height:19),
-        const InfoBanner('Preview mode: authentication is intentionally bypassed. '
+        if(widget.store is! ProductionAppStore)const InfoBanner('Preview mode: authentication is intentionally bypassed. '
           'Any sign-in continues to the workspace, while registration creates a local regular-member demo account.',
           color:cyNavy),
         const SizedBox(height:14),
-        if(!register)CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(!register&&widget.store is! ProductionAppStore)CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('QUICK DEMO ACCESS',style:TextStyle(color:cyOrange,fontSize:10,
             fontWeight:FontWeight.w900,letterSpacing:1.1)),
           const SizedBox(height:10),
