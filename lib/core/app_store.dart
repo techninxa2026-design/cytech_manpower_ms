@@ -79,8 +79,10 @@ class AttendanceReport {
   AttendanceReport({required this.id,required this.groupId,required this.date,
     required this.authorId,required this.createdAt,required this.present,
     this.hours=const {},this.rateSnapshot=const {},this.otMultiplier=1.0,
-    this.permit,this.groupName='',this.approvals=const {}});
+    this.permit,this.groupName='',this.approvals=const {},this.isSuperseded});
   final Map<String,EngineerApproval> approvals;
+  // Nullable for local fixture; server-backed records use SQL supersession.
+  final bool? isSuperseded;
   final PermitEvidence? permit;
   final String groupName;
   final String id,groupId,date,authorId,createdAt;
@@ -101,6 +103,7 @@ class AttendanceReport {
     rateSnapshot:(m['rateSnapshot'] as Map? ?? {}).map((k,v)=>MapEntry(k.toString(),(v as num?)?.toDouble())),
     otMultiplier:(m['otMultiplier'] as num?)?.toDouble()??1.0,
     groupName:(m['groupName'] as String?)??'',
+    isSuperseded:m.containsKey('isSuperseded')?m['isSuperseded']==true:null,
     permit:m['permit']==null?null:PermitEvidence.fromJson(Map<String,dynamic>.from(m['permit'] as Map)),
     approvals:(m['approvals'] as Map? ?? {}).map((k,v)=>MapEntry(k.toString(),
       EngineerApproval.fromJson(Map<String,dynamic>.from(v as Map)))));
@@ -108,6 +111,7 @@ class AttendanceReport {
     'authorId':authorId,'createdAt':createdAt,'present':present,
     'hours':hours,'rateSnapshot':rateSnapshot,'otMultiplier':otMultiplier,
     'permit':permit?.toJson(),'groupName':groupName,
+    if(isSuperseded!=null)'isSuperseded':isSuperseded,
     'approvals':approvals.map((k,v)=>MapEntry(k,v.toJson()))};
   int get presentCount=>present.values.where((v)=>v).length;
   int get absentCount=>present.values.where((v)=>!v).length;
@@ -180,7 +184,8 @@ class AppStore extends ChangeNotifier {
   AttendanceReport? attendanceById(String id){
     for(final a in attendance){if(a.id==id)return a;}return null;
   }
-  bool isCurrentAttendance(AttendanceReport report)=>!attendance.any((a)=>
+  bool isCurrentAttendance(AttendanceReport report)=>
+    report.isSuperseded!=null ? !report.isSuperseded! : !attendance.any((a)=>
     a.groupId==report.groupId&&a.date==report.date&&
     (a.createdAt.compareTo(report.createdAt)>0||
       (a.createdAt==report.createdAt&&a.id.compareTo(report.id)>0)));
