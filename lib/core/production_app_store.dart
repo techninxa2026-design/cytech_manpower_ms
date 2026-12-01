@@ -13,6 +13,7 @@ import 'permit_evidence.dart';
 /// widget tests; the Android entry point instantiates this SQL-backed store.
 /// Server permissions are authoritative; no local demo/persona switching.
 class ProductionAppStore extends AppStore {
+  @override bool get includeAdminWorkersInPayroll => true;
   final ManpowerApi api = ManpowerApi();
   final FlutterSecureStorage _secure = const FlutterSecureStorage(
       aOptions: AndroidOptions(encryptedSharedPreferences: true));
