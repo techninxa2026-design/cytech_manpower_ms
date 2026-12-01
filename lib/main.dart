@@ -52,8 +52,8 @@ class _MyAppState extends State<MyApp> {
     title: 'Cytech Manpower',
     theme: cytechTheme(),
     home: Obx(() {
-      // The monotonically increasing revision follows server-backed updates.
-      controller.revision.value;
+      // Rebuild the root only for login/logout; each role screen observes
+      // reactive data revisions independently through GetX.
       return controller.signedIn.value
           ? MainShell(store: widget.store, controller: controller)
           : EntryFlow(store: widget.store);
