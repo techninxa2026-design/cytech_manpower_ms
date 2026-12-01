@@ -200,7 +200,20 @@ class _AccountsCenterState extends State<AccountsCenter>{
               DropdownMenuItem(value:1.5,child:Text('1.5× · Premium overtime')),
               DropdownMenuItem(value:2.0,child:Text('2.0× · Double hourly rate')),
             ],
-            onChanged:(v){if(v!=null)store.setOvertimeMultiplier(v);},
+            onChanged:(v)async{
+               if(v==null)return;
+               if(store is ProductionAppStore){
+                 try{
+                   await store.setOvertimeMultiplierRemote(v);
+                   if(context.mounted)toast(context,'Overtime policy saved on server.');
+                 }catch(e){
+                   if(context.mounted)toast(context,'Policy not saved: $e');
+                   if(mounted)setState((){});
+                 }
+               }else{
+                 store.setOvertimeMultiplier(v);
+               }
+             },
           )
         ])),
         const SizedBox(height:10),

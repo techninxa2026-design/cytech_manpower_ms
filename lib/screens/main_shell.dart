@@ -218,8 +218,8 @@ class _MainShellState extends State<MainShell>{
           SectionTitle('Latest operational updates',action:'GROUPS',onTap:()=>setState(()=>tab=1)),
           _updates(groups),
           const SizedBox(height:10),
-          const InfoBanner('Offline preview: your changes are saved only on this Android device. '
-            'Chats and notices do not synchronize with other phones yet.',color:cyNavy),
+          if(store is! ProductionAppStore)
+            const InfoBanner('Offline test fixture. Production Android uses secure server data.',color:cyNavy),
         ])),
     ]);
   }

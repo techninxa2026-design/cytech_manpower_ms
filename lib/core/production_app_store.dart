@@ -339,6 +339,10 @@ class ProductionAppStore extends AppStore {
           body:{'id':id,'name':name,'username':username,'hourlyRate':rate}));
   @override void setOvertimeMultiplier(double value) =>
       _background(() => api.request('POST','/settings/overtime',body:{'multiplier':value}));
+  Future<void> setOvertimeMultiplierRemote(double value) async {
+    await _submit(() => api.request('POST','/settings/overtime',
+        body:{'multiplier':value}));
+  }
   @override void createWorkNotice({required String company,required String location,
       required DateTime date,required String reportingTime,
       required List<String> memberIds,String instructions=''}) =>

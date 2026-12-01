@@ -46,15 +46,22 @@ class _EntryFlowState extends State<EntryFlow>{
                   const Icon(Icons.check_circle,color:Color(0xFF18A06A),size:17)
                 ]),
                 const SizedBox(height:11),
-                const Text('TEAM DEPLOYED',style:TextStyle(
+                const Text('WORKFORCE OPERATIONS',style:TextStyle(
                   color:cyMuted,fontWeight:FontWeight.w800,letterSpacing:1.2,fontSize:9)),
                 const SizedBox(height:10),
                 Row(children:[
-                  for(final id in ['ayesha','fahim','nabila'])
-                    Padding(padding:const EdgeInsets.only(right:5),
-                      child:PersonAvatar(widget.store is ProductionAppStore ? Person(id:id,name:id,username:id) : widget.store.person(id),size:30)),
+                  if(widget.store is ProductionAppStore)...[
+                    const Icon(Icons.shield_outlined,color:cyOrange,size:28),
+                    const SizedBox(width:8),
+                    const Text('Encrypted login',style:TextStyle(
+                      color:cyNavy,fontWeight:FontWeight.w700,fontSize:11)),
+                  ]else...[
+                    for(final id in ['ayesha','fahim','nabila'])
+                      Padding(padding:const EdgeInsets.only(right:5),
+                        child:PersonAvatar(widget.store.person(id),size:30)),
+                  ],
                   const Spacer(),
-                  const Text('06 ACTIVE',style:TextStyle(
+                  Text(widget.store is ProductionAppStore ? 'LIVE API' : '06 ACTIVE',style:const TextStyle(
                     color:cyOrange,fontSize:11,fontWeight:FontWeight.w900))
                 ])
               ]))),
@@ -65,7 +72,7 @@ class _EntryFlowState extends State<EntryFlow>{
               child:const Row(children:[
                 Icon(Icons.fact_check_rounded,color:cyOrange,size:24),SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('Attendance posted',style:TextStyle(color:Colors.white,
+                  Text('Attendance workflow',style:TextStyle(color:Colors.white,
                     fontSize:12,fontWeight:FontWeight.w900)),
                   Text('Official team notice',style:TextStyle(
                     color:Color(0xFFAABDD0),fontSize:10))
