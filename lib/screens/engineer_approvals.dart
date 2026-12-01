@@ -90,8 +90,12 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             onPressed:()=>_open(context,a),icon:Icon(completed?Icons.visibility_outlined:Icons.fact_check_rounded,size:17),
             label:Text(completed?'View approval':'Review & approve'))),
         ]))),
-      const InfoBanner('Approvals are individual. A corrected notice starts a new review. '
-        'Approvals stay on this device until a backend is connected.'),
+      if(s is ProductionAppStore)
+        const InfoBanner('Approvals are individual and saved to the Cytech server. '
+          'A corrected attendance notice starts a fresh review.',color:cyNavy)
+      else
+        const InfoBanner('Approvals are individual. A corrected notice starts a new review. '
+          'Approvals stay on this device until a backend is connected.'),
     ]);
   });
   Widget _metric(int n,String label,Color tint)=>Container(padding:const EdgeInsets.all(12),
