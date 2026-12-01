@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/payroll.dart';
 import 'attendance_records.dart';
@@ -98,7 +99,14 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
       Text(n.toString(),style:TextStyle(color:tint,fontSize:25,fontWeight:FontWeight.w900)),
       Text(label,style:const TextStyle(color:Colors.white70,fontSize:10,fontWeight:FontWeight.w800)),
     ]));
-  void _open(BuildContext context,AttendanceReport a)=>Navigator.push(context,MaterialPageRoute(
-    builder:(_)=>AttendanceRecordDetail(store:widget.store,report:a,
-      effective:widget.store.isCurrentAttendance(a))));
+  Future<void> _open(BuildContext context,AttendanceReport a)async{
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).ensurePermit(a.id);
+      }
+    }catch(e){if(context.mounted)toast(context,'Permit download unavailable: $e');}
+    if(context.mounted)Navigator.push(context,MaterialPageRoute(
+      builder:(_)=>AttendanceRecordDetail(store:widget.store,report:a,
+        effective:widget.store.isCurrentAttendance(a))));
+  }
 }
