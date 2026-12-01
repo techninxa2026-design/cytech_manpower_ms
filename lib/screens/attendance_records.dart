@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
@@ -190,7 +191,7 @@ class AttendanceRecordDetail extends StatelessWidget{
   final AppStore store;
   final AttendanceReport report;
   final bool effective;
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_){
+  @override Widget build(BuildContext context)=>WorkforceReactive(store:store,builder:(context,_){
     final a=store.attendanceById(report.id);
     if(a==null||!store.canInspectAttendance(a))return const Scaffold(body:Center(child:Text('Attendance review access required')));
     final proof=a.permit;
