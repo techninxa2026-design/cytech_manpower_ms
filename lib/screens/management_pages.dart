@@ -63,7 +63,13 @@ class TeamDetail extends StatelessWidget{
                 TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
                 FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE')),
               ]));
-            if(yes==true){store.deleteTeam(teamId);if(context.mounted)Navigator.pop(context);}
+            if(yes==true){
+              try{
+                if(store is ProductionAppStore)await store.deleteTeamRemote(teamId);
+                else{store.deleteTeam(teamId);}
+                if(context.mounted)Navigator.pop(context);
+              }catch(e){if(context.mounted)toast(context,'Unable to delete team: $e');}
+            }
           },icon:const Icon(Icons.delete_outline_rounded,color:Colors.redAccent),
             label:const Text('Delete team',style:TextStyle(color:Colors.redAccent))),
         ]
