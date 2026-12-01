@@ -47,16 +47,21 @@ class ProductionAppStore extends AppStore {
     required String username,
     required String password,
     String? name,
+    String requestedRole = 'member',
     bool registering = false,
   }) async {
     if (registering) {
       if (name == null || name.trim().length < 2) {
         throw StateError('Enter your full name.');
       }
+      if (!const ['member','supervisor','engineer'].contains(requestedRole)) {
+        throw ArgumentError('Select a valid workforce role.');
+      }
       await api.request('POST', '/auth/register', body: {
         'name': name.trim(),
         'username': username.trim(),
-        'password': password
+        'password': password,
+        'role': requestedRole
       });
     }
     final result = Map<String, dynamic>.from(
@@ -321,7 +326,7 @@ class ProductionAppStore extends AppStore {
   @override void sendComplaint(String groupId,String text) =>
       _background(() => api.request('POST','/groups/$groupId/complaints',body:{'text':text}));
   Future<String> registerWorkerRemote({required String name,required String username,
-      required double hourlyRate,required String password}) async {
+      required double hourlyRate,required String password,String requestedRole='member'}) async {
     return _submit(() async {
       final result = Map<String,dynamic>.from(await api.request('POST','/workers',
           body:{'name':name,'username':username,
@@ -379,6 +384,28 @@ class ProductionAppStore extends AppStore {
       'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
     }));
   }
+  Future<void> manageUserRemote({
+    required String id,required String name,required String username,
+    required String requestedRole,required bool active,
+    required double? hourlyRate,String? password,
+  }) async {
+    if(!isAdmin)throw StateError('Administrator access required.');
+    await _submit(() => api.request('POST','/users/$id/manage',body:{
+      'name':name,'username':username,'requestedRole':requestedRole,
+      'active':active,'hourlyRate':hourlyRate,
+      'password':password?.isEmpty==true?null:password
+    }));
+  }
+  Future<void> assignUserRemote({
+    required String userId,required String teamId,
+    required String groupId,required String role,
+  }) async {
+    if(!isAdmin)throw StateError('Administrator access required.');
+    await _submit(() => api.request('POST','/users/$userId/assign',body:{
+      'teamId':teamId,'groupId':groupId,'role':role
+    }));
+  }
+
   Future<void> archiveGroupRemote(String groupId) async {
     await _submit(() => api.request('POST','/groups/$groupId/archive'));
   }
