@@ -97,7 +97,7 @@ class _TeamEditorState extends State<TeamEditor>{
   @override void dispose(){name.dispose();description.dispose();search.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     if(!widget.store.isAdmin)return const Scaffold(body:Center(child:Text('Admin access required')));
-    final people=widget.store.people.where((p)=>!p.isAdmin&&
+    final people=widget.store.people.where((p)=>!p.isAdmin&&!p.isDeleted&&p.isActive&&
       (p.name.toLowerCase().contains(search.text.toLowerCase())||
        p.username.toLowerCase().contains(search.text.toLowerCase()))).toList();
     return Scaffold(body:SafeArea(child:Column(children:[
