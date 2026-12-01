@@ -105,7 +105,7 @@ class _MainShellState extends State<MainShell>{
                 },
               ),
           ])),
-      )),
+      ),
     );
   }
   @override Widget build(BuildContext context){
