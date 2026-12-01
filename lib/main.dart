@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'core/app_store.dart';
+import 'core/production_app_store.dart';
 import 'core/cytech_theme.dart';
 import 'screens/entry_flow.dart';
 import 'screens/main_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store=AppStore();
+  final store=ProductionAppStore();
   await store.initialize();
   runApp(MyApp(store:store));
 }
