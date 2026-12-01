@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cytech_mms/core/permit_evidence.dart';
 import 'package:cytech_mms/core/permit_matcher.dart';
 import 'package:cytech_mms/screens/attendance_records.dart';
+import 'package:cytech_mms/screens/users_center.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cytech_mms/main.dart';
@@ -363,4 +364,37 @@ void main(){
     expect(tester.widget<FilledButton>(find.byKey(const Key('daily_print_submit'))).onPressed,isNotNull);
     expect(find.byKey(const Key('daily_print_share')),findsOneWidget);
   });
+  test('archived account retains worker identity for financial history',(){
+    final person=Person.fromJson({
+      'id':'archived-person','name':'Archived Worker',
+      'username':'archived','isActive':false,'isDeleted':true,
+      'requestedRole':'engineer','hourlyRate':350,
+    });
+    expect(person.isDeleted,isTrue);
+    expect(person.isActive,isFalse);
+    expect(person.hourlyRate,350);
+    expect(Person.fromJson(person.toJson()).isDeleted,isTrue);
+  });
+
+  testWidgets('Admin users screen hides deleted users from editable directory',(tester)async{
+    final store=AppStore();
+    await store.initialize();store.enter(username:'admin');
+    store.people.add(Person(id:'archived-qa',name:'Archived QA Worker',
+      username:'archived-qa',isActive:false,isDeleted:true));
+    await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+      home:Scaffold(body:UsersCenter(store:store))));
+    await tester.pumpAndSettle();
+    expect(find.text('One workforce.\\nReal permissions.'),findsOneWidget);
+    expect(find.text('Archived QA Worker'),findsNothing);
+    expect(find.text('Delete user'),findsWidgets);
+  });
+
+  testWidgets('non-admin worker cannot open user management',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'rafi');
+    await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+      home:Scaffold(body:UsersCenter(store:store))));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin access required.'),findsOneWidget);
+  });
+
 }
