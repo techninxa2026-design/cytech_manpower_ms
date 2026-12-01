@@ -263,19 +263,26 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
 
   Future<T> _submit<T>(Future<T> Function() work) async {
+    late final T result;
     try {
-      final result = await work();
-      // Do not reuse a snapshot started before the write completed.
-      final pending=_refreshFuture;
-      if(pending!=null){try{await pending;}catch(_){/* Retry below. */}}
-      await refresh();
-      storageError = null;
-      return result;
-    } catch (e) {
-      storageError = 'Server did not save changes: $e';
+      result = await work();
+    } catch(e) {
+      storageError='Server did not save changes: $e';
       notifyListeners();
       rethrow;
     }
+    // A successful write is definitive. If subsequent syncing fails, never
+    // claim it failed to save or encourage a duplicate attendance/notices POST.
+    try {
+      final pending=_refreshFuture;
+      if(pending!=null){try{await pending;}catch(_){/* Refresh again below. */}}
+      await refresh();
+      storageError=null;
+    } catch(e) {
+      storageError='Saved to Cytech server, but refreshing the screen failed: $e';
+      notifyListeners();
+    }
+    return result;
   }
   void _background(Future<dynamic> Function() work) {
     unawaited(_submit(work).catchError((Object e) {
