@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../core/workforce_reactive.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
@@ -8,7 +9,7 @@ import '../core/cytech_theme.dart';
 class TeamDetail extends StatelessWidget{
   const TeamDetail({super.key,required this.store,required this.teamId});
   final AppStore store;final String teamId;
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_){
+  @override Widget build(BuildContext context)=>WorkforceReactive(store:store,builder:(context,_){
     final matching=store.teams.where((t)=>t.id==teamId);
     if(matching.isEmpty)return const Scaffold(body:Center(child:Text('Team no longer exists')));
     final team=matching.first;
