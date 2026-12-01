@@ -33,9 +33,7 @@ class ProductionAppStore extends AppStore {
       }
     } on ManpowerApiException catch (e) {
       if (e.status == 401) {
-        await _secure.delete(key: _key);
-        api.token = null;
-        signedIn = false;
+        await _clearSession();
       } else {
         storageError = 'Cannot connect to Cytech server: ${e.message}';
       }
@@ -76,10 +74,7 @@ class ProductionAppStore extends AppStore {
       _startPolling();
       notifyListeners();
     } catch (e) {
-      await _secure.delete(key: _key);
-      api.token = null;
-      signedIn = false;
-      notifyListeners();
+      await _clearSession();
       rethrow;
     }
   }
