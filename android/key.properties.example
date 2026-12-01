@@ -1,0 +1,7 @@
+# Local example only. Create android/key.properties and do NOT commit it.
+# Use the upload key you control and have backed up offline.
+storePassword=REPLACE_WITH_PRIVATE_PASSWORD
+keyPassword=REPLACE_WITH_PRIVATE_PASSWORD
+keyAlias=cytech-upload
+# The path resolves relative to android/app in build.gradle.kts.
+storeFile=../keystores/cytech-upload.jks
