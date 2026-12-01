@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
@@ -14,7 +15,7 @@ class EngineerApprovalsCenter extends StatefulWidget{
 class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
   bool completed=false;
   String search='';
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,builder:(context,_){
+  @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,builder:(context,_){
     final s=widget.store;
     if(!s.hasEngineerRole)return const Center(child:Text('Assigned engineers only'));
     final pending=s.engineerPendingAttendance,approved=s.engineerApprovedAttendance;
