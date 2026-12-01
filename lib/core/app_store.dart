@@ -159,6 +159,7 @@ class AppStore extends ChangeNotifier {
   bool signedIn=false;
   String? storageError;
   SharedPreferences? _prefs;
+  bool get includeAdminWorkersInPayroll => false; // Legacy sample admin is not paid.
   Person get me=>person(currentUserId);
   bool get isAdmin=>me.isAdmin;
   bool get canPublishWorkNotice=>isAdmin||groups.any((g)=>g.roleOf(currentUserId)=='supervisor');
