@@ -311,7 +311,9 @@ void main(){
     await tester.scrollUntilVisible(approvalText,120,scrollable:find.descendant(
       of:find.byType(AttendanceRecordDetail),matching:find.byType(Scrollable)).first);
     expect(approvalText,findsWidgets);
-    await tester.pageBack();await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(AttendanceRecordDetail),
+        matching:find.byIcon(Icons.arrow_back_ios_new_rounded)).first);
+    await tester.pumpAndSettle();
     expect(store.engineerPendingAttendance.any((a)=>a.id==report.id),isFalse);
     expect(store.engineerApprovedAttendance.any((a)=>a.id==report.id),isTrue);
   });
