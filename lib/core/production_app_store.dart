@@ -14,8 +14,9 @@ import 'permit_evidence.dart';
 /// widget tests; the Android entry point instantiates this SQL-backed store.
 /// Server permissions are authoritative; no local demo/persona switching.
 class ProductionAppStore extends AppStore with WidgetsBindingObserver {
+  ProductionAppStore({ManpowerApi? api}):api=api??ManpowerApi();
   @override bool get includeAdminWorkersInPayroll => true;
-  final ManpowerApi api = ManpowerApi();
+  final ManpowerApi api;
   final FlutterSecureStorage _secure = const FlutterSecureStorage(
       aOptions: AndroidOptions(encryptedSharedPreferences: true));
   static const _key = 'cytech_manpower_bearer_v1';
@@ -102,6 +103,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   void dispose(){
     _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    api.dispose();
     super.dispose();
   }
 
