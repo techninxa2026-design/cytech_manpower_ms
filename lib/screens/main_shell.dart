@@ -6,6 +6,7 @@ import 'management_pages.dart';
 import 'group_room.dart';
 import 'public_notices.dart';
 import 'accounts_page.dart';
+import 'users_center.dart';
 import 'attendance_records.dart';
 import 'engineer_approvals.dart';
 
@@ -25,6 +26,7 @@ class _MainShellState extends State<MainShell>{
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_){
     final titles=['Workspace','Groups','Public Notices','Teams',
       store.isAdmin?'Accounts':'Profile',if(store.isAdmin)'Attendance Records',
+      if(store.isAdmin)'Users & Roles',
       if(store.hasEngineerRole)'Approvals'];
     final pending=store.engineerPendingAttendance.length;
     final activeTab=tab>=titles.length?0:tab;
@@ -69,6 +71,7 @@ class _MainShellState extends State<MainShell>{
           _teams(),
           store.isAdmin?AccountsCenter(store:store):_profile(),
           if(store.isAdmin)AttendanceRecordsCenter(store:store),
+          if(store.isAdmin)UsersCenter(store:store),
           if(store.hasEngineerRole)EngineerApprovalsCenter(key:ValueKey(store.currentUserId),store:store),
         ])),
       ])),
@@ -79,7 +82,8 @@ class _MainShellState extends State<MainShell>{
           borderRadius:BorderRadius.circular(23),
           border:Border.all(color:const Color(0xFF24445C),width:1),
           boxShadow:const [BoxShadow(color:Color(0x36051B2E),blurRadius:20,offset:Offset(0,9))]),
-        child:Row(children:[
+        child:SingleChildScrollView(scrollDirection:Axis.horizontal,
+          child:Row(children:[
           for(final item in <(String,IconData)>[
             ('Home',Icons.space_dashboard_rounded),
             ('Groups',Icons.forum_rounded),
@@ -88,8 +92,9 @@ class _MainShellState extends State<MainShell>{
             (store.isAdmin?'Accounts':'Profile',
               store.isAdmin?Icons.account_balance_wallet_rounded:Icons.person_rounded),
             if(store.isAdmin)('Records',Icons.fact_check_rounded),
+            if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
             if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
-          ].asMap().entries)Expanded(child:InkWell(
+          ].asMap().entries)SizedBox(width:store.isAdmin?73:64,child:InkWell(
             key:Key('dock_'+item.key.toString()),
             borderRadius:BorderRadius.circular(16),
             onTap:()=>setState(()=>tab=item.key),
@@ -114,7 +119,7 @@ class _MainShellState extends State<MainShell>{
                     fontSize:9,fontWeight:FontWeight.w900,
                     color:activeTab==item.key?Colors.white:const Color(0xFF9AB1C2)))),
               ]))))
-        ]),
+        ])),
       )),
     );
   });
@@ -442,6 +447,17 @@ class _MainShellState extends State<MainShell>{
           const Icon(Icons.check_circle_rounded,color:cyOrange,size:20)
         else const Icon(Icons.chevron_right_rounded,color:cyMuted)
       ]))),
+    if(store is ProductionAppStore && !store.isAdmin && store.visibleGroups.isEmpty)
+      const InfoBanner('Your selected role is awaiting administrator approval. '
+        'A group-specific role is granted after a team and group assignment.',
+        color:cyNavy),
+    if(store is ProductionAppStore && !store.isAdmin)
+      CyCard(child:Row(children:[
+        const Icon(Icons.badge_outlined,color:cyOrange),
+        const SizedBox(width:9),
+        Expanded(child:Text('Requested role: '+store.me.requestedRole.toUpperCase(),
+          style:const TextStyle(fontWeight:FontWeight.w800,color:cyNavy)))
+      ])),
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
