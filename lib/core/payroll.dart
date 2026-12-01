@@ -55,6 +55,7 @@ class PayrollEngine {
     // A worker on two different groups on the same day has two distinct assignments.
     final uniqueDates=<String>{};
     for(final report in reports){
+      if(report.isSuperseded==true)continue; // SQL is authoritative for corrections.
       if(!report.date.startsWith(monthPrefix))continue;
       if(groupId!=null&&report.groupId!=groupId)continue;
       if(!uniqueDates.add(report.groupId+'|'+report.date))continue;
