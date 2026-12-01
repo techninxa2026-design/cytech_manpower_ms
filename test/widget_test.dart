@@ -104,6 +104,18 @@ void main(){
       controller.goToTab(5); // Engineer approvals
       expect(controller.activeTab.value,5);
 
+      // Reset a still-valid tab and stale filters when switching workers.
+      controller.goToTab(4);
+      controller.changeFilter('With notices');
+      controller.changeSearch('Site');
+      store.demoAs('ayesha');
+      expect(controller.activeTab.value,0);
+      expect(controller.groupFilter.value,'All');
+      expect(controller.groupSearch.value,isEmpty);
+      store.demoAs('fahim');
+      controller.goToTab(5);
+      expect(controller.activeTab.value,5);
+
       store.demoAs('rafi'); // Member only, no approvals or payroll
       expect(store.currentRole,'Member');
       expect(controller.visibleTabs,5);
@@ -210,6 +222,39 @@ void main(){
     await tester.pumpAndSettle();
     expect(store.signedIn,isTrue);
     expect(find.text('People in sync.\nWork in motion.'),findsOneWidget);
+  });
+
+  testWidgets('Android sign-in provides password visibility toggle',(tester)async{
+    final store=AppStore();await store.initialize();
+    await tester.pumpWidget(MyApp(store:store));
+    await tester.tap(find.text('I ALREADY HAVE AN ACCOUNT'));
+    await tester.pumpAndSettle();
+    final field=find.byKey(const Key('auth_password'));
+    expect(tester.widget<TextField>(field).obscureText,isTrue);
+    await tester.tap(find.byKey(const Key('toggle_password_visibility')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).obscureText,isFalse);
+    await tester.tap(find.byKey(const Key('toggle_password_visibility')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).obscureText,isTrue);
+  });
+
+  testWidgets('compact Android dock always exposes Admin sections',(tester)async{
+    tester.view.physicalSize=const Size(340,740);
+    tester.view.devicePixelRatio=1;
+    addTearDown((){
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    await tester.pumpWidget(MyApp(store:store));await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dock_all_sections')));
+    await tester.pumpAndSettle();
+    expect(find.text('Go to section'),findsOneWidget);
+    final users=find.byKey(const Key('navigation_sheet_6'));
+    await tester.ensureVisible(users);
+    await tester.tap(users);await tester.pumpAndSettle();
+    expect(find.text('Users & Roles'),findsWidgets);
   });
 
   testWidgets('assigned engineer can send a chat message in group UI',(tester)async{

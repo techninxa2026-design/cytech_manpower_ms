@@ -97,14 +97,18 @@ class CyCard extends StatelessWidget{
   const CyCard({super.key,required this.child,this.padding=const EdgeInsets.all(15),
     this.onTap,this.color=Colors.white,this.margin=EdgeInsets.zero});
   final Widget child; final EdgeInsets padding,margin;final VoidCallback? onTap;final Color color;
-  @override Widget build(BuildContext context){
-    final inner=Container(margin:margin,padding:padding,decoration:BoxDecoration(color:color,
+  @override Widget build(BuildContext context)=>Container(
+    margin:margin,
+    decoration:BoxDecoration(color:color,
       borderRadius:BorderRadius.circular(17),border:Border.all(color:cyLine),
       boxShadow:const [BoxShadow(color:Color(0x07102037),blurRadius:18,offset:Offset(0,4))]),
-      child:Material(type:MaterialType.transparency,child:child));
-    if(onTap==null)return inner;
-    return InkWell(onTap:onTap,borderRadius:BorderRadius.circular(17),child:inner);
-  }
+    // InkWell must paint *above* the card background. Previously the opaque
+    // decorated Container covered the splash and focus feedback on Android.
+    child:Material(type:MaterialType.transparency,child:InkWell(
+      onTap:onTap,borderRadius:BorderRadius.circular(17),
+      child:Padding(padding:padding,child:child),
+    )),
+  );
 }
 class SectionTitle extends StatelessWidget{
   const SectionTitle(this.title,{super.key,this.action,this.onTap});
