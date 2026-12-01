@@ -110,6 +110,15 @@ class ProductionAppStore extends AppStore {
     people.clear(); teams.clear(); groups.clear(); events.clear();
     attendance.clear(); complaints.clear(); workNotices.clear();
     _covers.clear();
+    // Protected permit scans must not remain cached on a shared device once
+    // the user's session is revoked or the user signs out.
+    try{
+      final root = await getApplicationSupportDirectory();
+      final evidence = Directory('${root.path}/manpower-permits');
+      if(await evidence.exists())await evidence.delete(recursive:true);
+    }catch(e){
+      storageError = 'Unable to clear locally cached permit evidence: $e';
+    }
     notifyListeners();
   }
   Future<void> logout() async {
