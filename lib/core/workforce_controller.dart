@@ -17,15 +17,11 @@ class WorkforceController extends GetxController {
   String? _navigationScope;
 
   // The same tab index can mean different screens after a role change.
-  // Track the authenticated identity and effective group roles, not just
-  // whether the number of visible tabs shrank.
+  // Keep the scope tied to identity and navigation permissions, not group
+  // membership: creating a group must not throw an Admin back to Home.
   String get _currentNavigationScope {
     if (!store.signedIn) return 'signed-out';
-    final assignedRoles = store.visibleGroups
-        .map((group) => '${group.id}:${group.roleOf(store.currentUserId)}')
-        .toList()..sort();
-    return '${store.currentUserId}|${store.isAdmin}|${store.hasEngineerRole}|'
-        '${assignedRoles.join(',')}';
+    return '${store.currentUserId}|${store.isAdmin}|${store.hasEngineerRole}';
   }
 
   @override
