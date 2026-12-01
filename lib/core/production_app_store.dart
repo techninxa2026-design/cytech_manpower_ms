@@ -285,35 +285,14 @@ class ProductionAppStore extends AppStore {
       _background(() => api.request('POST', '/groups/$id/archive'));
 
   Future<void> saveAssignmentsRemote(String groupId,List<GroupMember> desired) async {
-    await _submit(() async {
-      final current = group(groupId).members.map((x) => x.personId).toSet();
-      final selected = desired.map((x) => x.personId).toSet();
-      for (final removed in current.difference(selected)) {
-        await api.request('DELETE', '/groups/$groupId/members/$removed');
-      }
-      for (final item in desired) {
-        await api.request('POST', '/groups/assign', body: {
-          'groupId': groupId, 'personIds': [item.personId],
-          'role': item.role, 'assignedOn': item.assignedOn
-        });
-      }
-      return null;
-    });
+    await _submit(() => api.request('PUT', '/groups/$groupId/assignments', body:{
+      'members': desired.map((member)=>member.toJson()).toList(),
+    }));
   }
   @override void saveAssignments(String groupId,List<GroupMember> desired) {
-    _background(() async {
-      final current = group(groupId).members.map((x) => x.personId).toSet();
-      final selected = desired.map((x) => x.personId).toSet();
-      for (final removed in current.difference(selected)) {
-        await api.request('DELETE', '/groups/$groupId/members/$removed');
-      }
-      for (final item in desired) {
-        await api.request('POST', '/groups/assign', body: {
-          'groupId': groupId, 'personIds': [item.personId],
-          'role': item.role, 'assignedOn': item.assignedOn
-        });
-      }
-    });
+    _background(() => api.request('PUT', '/groups/$groupId/assignments', body:{
+      'members': desired.map((member)=>member.toJson()).toList(),
+    }));
   }
   @override void postMessage(String groupId,String text) =>
       _background(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
