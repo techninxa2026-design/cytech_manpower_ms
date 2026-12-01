@@ -1,0 +1,275 @@
+import 'package:flutter/material.dart';
+import '../core/app_store.dart';
+import '../core/production_app_store.dart';
+import '../core/cytech_theme.dart';
+
+/// Server-managed workforce users: only a Manpower Admin can mutate accounts.
+class UsersCenter extends StatefulWidget {
+  const UsersCenter({super.key, required this.store});
+  final AppStore store;
+  @override State<UsersCenter> createState()=>_UsersCenterState();
+}
+class _UsersCenterState extends State<UsersCenter> {
+  String search='';
+  bool busy=false;
+  AppStore get store=>widget.store;
+  ProductionAppStore? get production=>
+    store is ProductionAppStore ? store as ProductionAppStore : null;
+  static const roles=<String,String>{
+    'member':'Member','supervisor':'Supervisor','engineer':'Engineer'
+  };
+  Future<void> save(Future<void> Function() operation) async {
+    if(busy)return;
+    setState(()=>busy=true);
+    try{
+      await operation();
+      if(mounted){
+        Navigator.of(context).pop();
+        toast(context,'Changes saved to Cytech Server.');
+      }
+    }catch(e){if(mounted)toast(context,'Save failed: $e');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Widget roleDropdown(String role,ValueChanged<String?> change)=>
+    DropdownButtonFormField<String>(
+      initialValue:roles.containsKey(role)?role:'member',
+      decoration:const InputDecoration(labelText:'Workforce role'),
+      items:roles.entries.map((entry)=>DropdownMenuItem(
+        value:entry.key,child:Text(entry.value))).toList(),
+      onChanged:change);
+  Future<void> edit(Person person) async {
+    final name=TextEditingController(text:person.name);
+    final username=TextEditingController(text:person.username);
+    final password=TextEditingController();
+    final wage=TextEditingController(text:person.hourlyRate?.toString()??'');
+    var role=person.requestedRole,active=person.isActive;
+    try{
+      await showModalBottomSheet<void>(context:context,useSafeArea:true,
+        isScrollControlled:true,showDragHandle:true,backgroundColor:cyCanvas,
+        builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>
+          SingleChildScrollView(padding:EdgeInsets.fromLTRB(20,12,20,
+            MediaQuery.of(sheet).viewInsets.bottom+25),
+            child:Column(mainAxisSize:MainAxisSize.min,
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              const Text('Manage user',style:TextStyle(fontSize:23,
+                fontWeight:FontWeight.w900,color:cyNavy)),
+              const SizedBox(height:15),
+              TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),
+              const SizedBox(height:11),
+              TextField(controller:username,decoration:const InputDecoration(labelText:'Username')),
+              const SizedBox(height:11),
+              roleDropdown(role,(v){if(v!=null)update(()=>role=v);}),
+              const SizedBox(height:11),
+              TextField(controller:wage,
+                keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:const InputDecoration(labelText:'Hourly wage (BDT)',hintText:'Optional')),
+              const SizedBox(height:11),
+              TextField(controller:password,obscureText:true,
+                decoration:const InputDecoration(labelText:'Reset password (optional)')),
+              const SizedBox(height:10),
+              SwitchListTile.adaptive(title:const Text('Account enabled'),
+                subtitle:const Text('Disable account to block future sign-in.'),
+                value:active,
+                onChanged:person.id==store.currentUserId?null:(v)=>update(()=>active=v)),
+              const InfoBanner('Requested role is not an approved group role. '
+                'Use Assign group role to approve Supervisor/Engineer access.',
+                color:cyNavy),
+              const SizedBox(height:14),
+              FilledButton(
+                onPressed:busy||production==null?null:()async{
+                  final rate=wage.text.trim().isEmpty?null:double.tryParse(wage.text.trim());
+                  if(name.text.trim().length<2||username.text.trim().length<3||
+                    (wage.text.trim().isNotEmpty&&rate==null)||
+                    (rate!=null&&(rate<0||rate>1000000))||
+                    (password.text.isNotEmpty&&password.text.length<8)){
+                    toast(sheet,'Invalid name, username, password or wage.');return;
+                  }
+                  await save(()=>production!.manageUserRemote(
+                    id:person.id,name:name.text.trim(),username:username.text.trim(),
+                    requestedRole:role,active:active,
+                    hourlyRate:rate,password:password.text));
+                },
+                child:Text(busy?'SAVING…':'SAVE USER'),
+              ),
+            ]))),
+      );
+    }finally{name.dispose();username.dispose();password.dispose();wage.dispose();}
+  }
+  Future<void> assign(Person person) async {
+    if(store.teams.isEmpty||store.groups.isEmpty){
+      toast(context,'Create a team and group before assigning a user.');return;
+    }
+    String team=store.teams.first.id,group=store.groups.first.id;
+    var role=roles.containsKey(person.requestedRole)?person.requestedRole:'member';
+    await showModalBottomSheet<void>(context:context,useSafeArea:true,
+      isScrollControlled:true,showDragHandle:true,backgroundColor:cyCanvas,
+      builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>
+        SingleChildScrollView(padding:EdgeInsets.fromLTRB(20,12,20,
+          MediaQuery.of(sheet).viewInsets.bottom+25),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('Approve group access',style:TextStyle(
+              fontSize:23,fontWeight:FontWeight.w900,color:cyNavy)),
+            const SizedBox(height:7),
+            Text(person.name,style:const TextStyle(color:cyMuted)),
+            const SizedBox(height:15),
+            DropdownButtonFormField<String>(
+              initialValue:team,decoration:const InputDecoration(labelText:'Team'),
+              items:store.teams.map((t)=>DropdownMenuItem(value:t.id,
+                child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
+              onChanged:(v){if(v!=null)update(()=>team=v);}),
+            const SizedBox(height:11),
+            DropdownButtonFormField<String>(
+              initialValue:group,decoration:const InputDecoration(labelText:'Group'),
+              items:store.groups.map((g)=>DropdownMenuItem(value:g.id,
+                child:Text(g.name,overflow:TextOverflow.ellipsis))).toList(),
+              onChanged:(v){if(v!=null)update(()=>group=v);}),
+            const SizedBox(height:11),
+            roleDropdown(role,(v){if(v!=null)update(()=>role=v);}),
+            const SizedBox(height:14),
+            const InfoBanner('Assigns the worker to the team and authorizes '
+              'this role in the selected group only.',color:cyNavy),
+            const SizedBox(height:14),
+            FilledButton(onPressed:busy||production==null?null:()=>
+              save(()=>production!.assignUserRemote(
+                userId:person.id,teamId:team,groupId:group,role:role)),
+              child:Text(busy?'SAVING…':'APPROVE & ASSIGN')),
+          ]))),
+    );
+  }
+  Future<void> create() async {
+    final name=TextEditingController();
+    final username=TextEditingController();
+    final password=TextEditingController();
+    final wage=TextEditingController();
+    var role='member';
+    try{
+      await showModalBottomSheet<void>(context:context,useSafeArea:true,
+        isScrollControlled:true,showDragHandle:true,backgroundColor:cyCanvas,
+        builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>
+          SingleChildScrollView(padding:EdgeInsets.fromLTRB(20,12,20,
+            MediaQuery.of(sheet).viewInsets.bottom+25),
+            child:Column(mainAxisSize:MainAxisSize.min,
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              const Text('Create worker',style:TextStyle(fontSize:23,
+                fontWeight:FontWeight.w900,color:cyNavy)),
+              const SizedBox(height:14),
+              TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),
+              const SizedBox(height:11),
+              TextField(controller:username,decoration:const InputDecoration(labelText:'Username')),
+              const SizedBox(height:11),
+              TextField(controller:password,obscureText:true,
+                decoration:const InputDecoration(labelText:'Initial password')),
+              const SizedBox(height:11),
+              roleDropdown(role,(v){if(v!=null)update(()=>role=v);}),
+              const SizedBox(height:11),
+              TextField(controller:wage,
+                keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                decoration:const InputDecoration(labelText:'Hourly wage (BDT)')),
+              const SizedBox(height:17),
+              FilledButton(onPressed:busy||production==null?null:()async{
+                final rate=double.tryParse(wage.text.trim());
+                if(name.text.trim().length<2||username.text.trim().length<3||
+                  password.text.length<8||rate==null||rate<0||rate>1000000){
+                  toast(sheet,'Full name, username, password (8+ chars) and valid wage required.');
+                  return;
+                }
+                await save(()async{
+                  await production!.registerWorkerRemote(
+                    name:name.text.trim(),username:username.text.trim(),
+                    password:password.text,hourlyRate:rate,requestedRole:role);
+                });
+              },child:Text(busy?'CREATING…':'CREATE WORKER')),
+            ]))),
+      );
+    }finally{name.dispose();username.dispose();password.dispose();wage.dispose();}
+  }
+  @override Widget build(BuildContext context) {
+    if(!store.isAdmin)return const Center(child:Text('Admin access required.'));
+    final users=store.people.where((p)=>
+      (p.name+' '+p.username+' '+p.requestedRole).toLowerCase()
+        .contains(search.toLowerCase())).toList()
+      ..sort((a,b)=>a.name.compareTo(b.name));
+    final assigned=store.groups.expand((g)=>g.members.map((m)=>m.personId)).toSet();
+    return ListView(padding:const EdgeInsets.fromLTRB(16,6,16,120),children:[
+      Container(padding:const EdgeInsets.all(21),
+        decoration:BoxDecoration(gradient:const LinearGradient(
+          colors:[cyNavy,Color(0xFF1B4A64)]),
+          borderRadius:BorderRadius.circular(21)),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('ADMIN / USERS & ROLES',style:TextStyle(color:cyOrange,
+            fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1.2)),
+          const SizedBox(height:9),
+          const Text('One workforce.\nReal permissions.',style:TextStyle(
+            color:Colors.white,fontSize:27,fontWeight:FontWeight.w900)),
+          const SizedBox(height:12),
+          const Text('Manage accounts registered on web or Android. Group '
+            'permissions become active only after approval.',
+            style:TextStyle(color:Color(0xFFC5D5E0),height:1.6)),
+          const SizedBox(height:15),
+          Wrap(spacing:7,runSpacing:7,children:[
+            StatusPill(store.people.length.toString()+' USERS',
+              tint:Colors.white,background:const Color(0xFF29485E)),
+            StatusPill(store.people.where((p)=>p.isActive).length.toString()+' ACTIVE',
+              tint:Colors.white,background:const Color(0xFF25634C)),
+            StatusPill(store.people.where((p)=>!p.isAdmin&&!assigned.contains(p.id))
+              .length.toString()+' PENDING',
+              tint:Colors.white,background:const Color(0xFF71502D)),
+          ]),
+        ])),
+      const SizedBox(height:13),
+      FilledButton.icon(onPressed:busy||production==null?null:create,
+        icon:const Icon(Icons.person_add_alt_1_rounded),
+        label:const Text('REGISTER WORKER')),
+      const SizedBox(height:14),
+      TextField(onChanged:(v)=>setState(()=>search=v),
+        decoration:const InputDecoration(prefixIcon:Icon(Icons.search),
+          hintText:'Find users by name, username or role')),
+      const SizedBox(height:14),
+      if(production==null)const InfoBanner('Live user edits require production API.'),
+      if(users.isEmpty)const CyCard(child:Text('No users found.')),
+      for(final person in users)Padding(padding:const EdgeInsets.only(bottom:11),
+        child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+          children:[
+          Row(children:[
+            PersonAvatar(person,size:44),const SizedBox(width:10),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+              children:[
+              Text(person.name,style:const TextStyle(color:cyNavy,
+                fontSize:14,fontWeight:FontWeight.w900)),
+              Text(person.username,style:const TextStyle(color:cyMuted,fontSize:11))
+            ])),
+            StatusPill(person.isActive?'ACTIVE':'DISABLED',
+              tint:person.isActive?const Color(0xFF087D53):const Color(0xFFAF3232),
+              background:person.isActive?const Color(0xFFE4F7E9):const Color(0xFFFFE7E7))
+          ]),
+          const SizedBox(height:10),
+          Wrap(spacing:6,runSpacing:6,children:[
+            StatusPill(person.isAdmin?'MANPOWER ADMIN':
+              'REQUESTED '+person.requestedRole.toUpperCase()),
+            if(!person.isAdmin&&!assigned.contains(person.id))
+              const StatusPill('AWAITING ASSIGNMENT',
+                tint:Color(0xFF8C5B18),background:Color(0xFFFFF0D6))
+          ]),
+          for(final group in store.groups.where((g)=>
+            g.members.any((m)=>m.personId==person.id)))
+            Padding(padding:const EdgeInsets.only(top:7),
+              child:Text(group.name+' · '+group.roleOf(person.id),
+                style:const TextStyle(color:cyMuted,fontSize:11))),
+          const Divider(height:23),
+          Row(children:[
+            Expanded(child:OutlinedButton.icon(
+              onPressed:busy||production==null?null:()=>edit(person),
+              icon:const Icon(Icons.manage_accounts_outlined,size:16),
+              label:const Text('EDIT'))),
+            const SizedBox(width:9),
+            Expanded(child:FilledButton.tonalIcon(
+              onPressed:busy||production==null||!person.isActive?null:
+                ()=>assign(person),
+              icon:const Icon(Icons.verified_user_outlined,size:16),
+              label:const Text('ASSIGN ROLE'))),
+          ])
+        ]))),
+    ]);
+  }
+}

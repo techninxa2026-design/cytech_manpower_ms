@@ -10,6 +10,7 @@ class EntryFlow extends StatefulWidget{
 }
 class _EntryFlowState extends State<EntryFlow>{
   String step='splash';
+  String requestedRole='member';
   final username=TextEditingController();
   final password=TextEditingController();
   final confirmation=TextEditingController();
@@ -123,6 +124,28 @@ class _EntryFlowState extends State<EntryFlow>{
             decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined),
               hintText:'Your full name')),
         ],
+        if(register)...[
+          const FormLabel('Select your role'),
+          DropdownButtonFormField<String>(
+            key:const Key('register_role'),
+            initialValue:requestedRole,
+            decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined)),
+            items:const [
+              DropdownMenuItem(value:'member',child:Text('Member — group updates & chat')),
+              DropdownMenuItem(value:'supervisor',child:Text('Supervisor — attendance & notices')),
+              DropdownMenuItem(value:'engineer',child:Text('Engineer — complaints & approvals'))
+            ],
+            onChanged:submitting?null:(role){
+              if(role!=null)setState(()=>requestedRole=role);
+            },
+          ),
+          const SizedBox(height:9),
+          const InfoBanner(
+            'Your selection is a role request. An administrator must approve '
+            'group access before Supervisor or Engineer permissions become active. '
+            'Admin cannot be selected during registration.',
+            color:cyNavy),
+        ],
         const FormLabel('Username'),
         TextField(key:const Key('auth_username'),controller:username,
           textInputAction:TextInputAction.next,
@@ -153,7 +176,7 @@ class _EntryFlowState extends State<EntryFlow>{
               try{
                 await (widget.store as ProductionAppStore).authenticate(
                   username:username.text,password:password.text,
-                  name:fullName.text,registering:register);
+                  name:fullName.text,requestedRole:requestedRole,registering:register);
               }catch(e){
                 if(mounted)toast(context,e.toString());
               }finally{if(mounted)setState(()=>submitting=false);}
