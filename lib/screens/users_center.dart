@@ -315,16 +315,23 @@ class _UsersCenterState extends State<UsersCenter> {
             Padding(padding:const EdgeInsets.only(top:7),
               child:Text(group.name+' · '+group.roleOf(person.id),
                 style:const TextStyle(color:cyMuted,fontSize:11))),
+          if(person.isAdmin&&person.id!=store.currentUserId)
+            const Padding(padding:EdgeInsets.only(top:10),
+              child:Text('Other administrator accounts are protected. '
+                'Only the corporate admin can change global access.',
+                style:TextStyle(fontSize:11,color:cyMuted,height:1.5))),
           const Divider(height:23),
           Row(children:[
             Expanded(child:OutlinedButton.icon(
-              onPressed:busy||production==null?null:()=>edit(person),
+              onPressed:busy||production==null||
+                (person.isAdmin&&person.id!=store.currentUserId)
+                  ? null : ()=>edit(person),
               icon:const Icon(Icons.manage_accounts_outlined,size:16),
               label:const Text('EDIT'))),
             const SizedBox(width:9),
             Expanded(child:FilledButton.tonalIcon(
-              onPressed:busy||production==null||!person.isActive?null:
-                ()=>assign(person),
+              onPressed:busy||production==null||!person.isActive||
+                person.isAdmin?null:()=>assign(person),
               icon:const Icon(Icons.verified_user_outlined,size:16),
               label:const Text('ASSIGN ROLE'))),
           ]),

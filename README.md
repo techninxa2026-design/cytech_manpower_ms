@@ -4,6 +4,14 @@ The Cytech Manpower Android application is a Flutter client for the **same** wor
 
 **Integration status:** This branch contains the production client integration and must pass Flutter CI, a connected API smoke test, and physical-device acceptance tests before release. It is NOT safe to assume a debug APK is production ready simply because it builds. See the matching backend pull request in `techninxa2026-design/techninxa_web`.
 
+## GetX production optimization (1.4.0)
+
+The Flutter app keeps the approved Ocean Blue demo layout for every role. `GetMaterialApp` and `WorkforceController` now provide reactive sign-in state, safe role-specific navigation, group search and filters; `WorkforceReactive` updates screens after real CytechBD API changes. The original `AppStore` remains an offline **test fixture** and `ProductionAppStore` is the actual Android startup service.
+
+Added safeguards: coalesced network refresh (no dropped refresh requests), no stale snapshot after sign-out, foreground-only polling, correct Admin-selected requested role in both Users and Accounts creation screens, and accurate production engineer-approval status. The authoritative access-control checks remain on the ASP.NET backend.
+
+Before claiming Play Store readiness, read [the production audit and release checklist](docs/GETX_ROLE_RELEASE_AUDIT.md): release upload key, privacy/Data Safety, account-deletion request paths and real-device Work Permit OCR testing still need completion.
+
 ## Architecture
 
 - Central SQL Server records: workers, team/group assignments, chat, notices, complaints, 5-digit Work Permit scans, attendance, individual engineer approvals and gross payroll.

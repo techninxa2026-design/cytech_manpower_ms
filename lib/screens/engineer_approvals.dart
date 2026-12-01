@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
@@ -14,7 +15,7 @@ class EngineerApprovalsCenter extends StatefulWidget{
 class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
   bool completed=false;
   String search='';
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,builder:(context,_){
+  @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,builder:(context,_){
     final s=widget.store;
     if(!s.hasEngineerRole)return const Center(child:Text('Assigned engineers only'));
     final pending=s.engineerPendingAttendance,approved=s.engineerApprovedAttendance;
@@ -89,8 +90,12 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             onPressed:()=>_open(context,a),icon:Icon(completed?Icons.visibility_outlined:Icons.fact_check_rounded,size:17),
             label:Text(completed?'View approval':'Review & approve'))),
         ]))),
-      const InfoBanner('Approvals are individual. A corrected notice starts a new review. '
-        'Approvals stay on this device until a backend is connected.'),
+      if(s is ProductionAppStore)
+        const InfoBanner('Approvals are individual and saved to the Cytech server. '
+          'A corrected attendance notice starts a fresh review.',color:cyNavy)
+      else
+        const InfoBanner('Approvals are individual. A corrected notice starts a new review. '
+          'Approvals stay on this device until a backend is connected.'),
     ]);
   });
   Widget _metric(int n,String label,Color tint)=>Container(padding:const EdgeInsets.all(12),

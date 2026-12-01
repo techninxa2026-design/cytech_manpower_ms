@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_store.dart';
@@ -12,18 +13,21 @@ import 'permit_evidence.dart';
 /// Production-only store. Existing AppStore remains a test fixture for the UI
 /// widget tests; the Android entry point instantiates this SQL-backed store.
 /// Server permissions are authoritative; no local demo/persona switching.
-class ProductionAppStore extends AppStore {
+class ProductionAppStore extends AppStore with WidgetsBindingObserver {
+  ProductionAppStore({ManpowerApi? api}):api=api??ManpowerApi();
   @override bool get includeAdminWorkersInPayroll => true;
-  final ManpowerApi api = ManpowerApi();
+  final ManpowerApi api;
   final FlutterSecureStorage _secure = const FlutterSecureStorage(
       aOptions: AndroidOptions(encryptedSharedPreferences: true));
   static const _key = 'cytech_manpower_bearer_v1';
   Timer? _poll;
-  bool _refreshing = false;
+  Future<void>? _refreshFuture;
+  int _sessionGeneration=0;
   final Map<String, String> _covers = {};
 
   @override
   Future<void> initialize() async {
+    WidgetsBinding.instance.addObserver(this);
     try {
       api.token = await _secure.read(key: _key);
       if (api.token != null) {
@@ -73,6 +77,7 @@ class ProductionAppStore extends AppStore {
     try {
       await _secure.write(key: _key, value: newToken);
       api.token = newToken;
+      _sessionGeneration++;
       await refresh();
       signedIn = true;
       storageError = null;
@@ -82,6 +87,24 @@ class ProductionAppStore extends AppStore {
       await _clearSession();
       rethrow;
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed && signedIn){
+      _startPolling();
+      unawaited(_quietRefresh());
+    }else if(state!=AppLifecycleState.resumed){
+      _poll?.cancel();
+    }
+  }
+
+  @override
+  void dispose(){
+    _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    api.dispose();
+    super.dispose();
   }
 
   void _startPolling() {
@@ -103,6 +126,7 @@ class ProductionAppStore extends AppStore {
     }
   }
   Future<void> _clearSession() async {
+    _sessionGeneration++;
     _poll?.cancel();
     await _secure.delete(key: _key);
     api.token = null;
@@ -133,10 +157,20 @@ class ProductionAppStore extends AppStore {
     throw StateError('Role switching is unavailable in production.');
   }
 
-  Future<void> refresh() async {
-    if (_refreshing) return;
-    if (api.token == null) throw StateError('Sign in to connect.');
-    _refreshing = true;
+  Future<void> refresh() {
+    if(api.token==null)return Future.error(StateError('Sign in to connect.'));
+    final existing=_refreshFuture;
+    if(existing!=null)return existing;
+    final request=_fetchSnapshot();
+    _refreshFuture=request;
+    return request.whenComplete((){
+      if(identical(_refreshFuture,request))_refreshFuture=null;
+    });
+  }
+
+  Future<void> _fetchSnapshot() async {
+    final tokenAtStart=api.token;
+    final generationAtStart=_sessionGeneration;
     try {
       final snapshot = Map<String, dynamic>.from(
           await api.request('GET', '/bootstrap') as Map);
@@ -178,6 +212,7 @@ class ProductionAppStore extends AppStore {
         }
         newAttendance.add(AttendanceReport.fromJson(raw));
       }
+      if(tokenAtStart!=api.token||generationAtStart!=_sessionGeneration)return;
       people..clear()..addAll(newPeople);
       teams..clear()..addAll(newTeams);
       groups..clear()..addAll(newGroups);
@@ -190,7 +225,7 @@ class ProductionAppStore extends AppStore {
       storageError = null;
       notifyListeners();
     } finally {
-      _refreshing = false;
+      // Keep the snapshot atomic; refresh() clears the in-flight future.
     }
   }
 
@@ -230,16 +265,26 @@ class ProductionAppStore extends AppStore {
   }
 
   Future<T> _submit<T>(Future<T> Function() work) async {
+    late final T result;
     try {
-      final result = await work();
-      await refresh();
-      storageError = null;
-      return result;
-    } catch (e) {
-      storageError = 'Server did not save changes: $e';
+      result = await work();
+    } catch(e) {
+      storageError='Server did not save changes: $e';
       notifyListeners();
       rethrow;
     }
+    // A successful write is definitive. If subsequent syncing fails, never
+    // claim it failed to save or encourage a duplicate attendance/notices POST.
+    try {
+      final pending=_refreshFuture;
+      if(pending!=null){try{await pending;}catch(_){/* Refresh again below. */}}
+      await refresh();
+      storageError=null;
+    } catch(e) {
+      storageError='Saved to Cytech server, but refreshing the screen failed: $e';
+      notifyListeners();
+    }
+    return result;
   }
   void _background(Future<dynamic> Function() work) {
     unawaited(_submit(work).catchError((Object e) {
@@ -330,7 +375,8 @@ class ProductionAppStore extends AppStore {
     return _submit(() async {
       final result = Map<String,dynamic>.from(await api.request('POST','/workers',
           body:{'name':name,'username':username,
-            'hourlyRate':hourlyRate,'password':password}) as Map);
+            'hourlyRate':hourlyRate,'password':password,
+             'requestedRole':requestedRole}) as Map);
       return result['id'] as String;
     });
   }

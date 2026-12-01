@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
@@ -36,7 +37,7 @@ class _GroupRoomState extends State<GroupRoom>{
     }catch(e){if(mounted)toast(context,'Message not sent: $e');}
   }
   void navigate(Widget page)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,
+  @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,
     builder:(context,_){
     final found=widget.store.groups.where((g)=>g.id==widget.groupId);
     if(found.isEmpty)return const Scaffold(body:SafeArea(child:Center(child:Text('Group deleted'))));
@@ -464,7 +465,7 @@ class _GroupRoomState extends State<GroupRoom>{
   }
   void _showComplaint(GroupComplaint c){
     showModalBottomSheet(context:context,isScrollControlled:true,showDragHandle:true,
-      backgroundColor:cyCanvas,builder:(ctx)=>AnimatedBuilder(animation:widget.store,builder:(ctx,_){
+      backgroundColor:cyCanvas,builder:(ctx)=>WorkforceReactive(store:widget.store,builder:(ctx,_){
         final match=widget.store.complaints.where((x)=>x.id==c.id);
         if(match.isEmpty)return const SizedBox.shrink();
         final item=match.first,canReview=widget.store.canReview(widget.store.group(widget.groupId));

@@ -374,6 +374,7 @@ class WorkerWageEditor extends StatefulWidget{
 }
 class _WorkerWageEditorState extends State<WorkerWageEditor>{
   late final TextEditingController name,username,rate,initialPassword;
+  String requestedRole='member';
   @override void initState(){
     super.initState();
     final existing=widget.workerId==null?null:widget.store.person(widget.workerId!);
@@ -414,6 +415,21 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
           keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(prefixText:'৳  ',hintText:'e.g. 300')),
         if(!isEdit&&s is ProductionAppStore)...[
+          const FormLabel('Requested workforce role *'),
+          DropdownButtonFormField<String>(
+            key:const Key('wage_worker_role'),
+            initialValue:requestedRole,
+            decoration:const InputDecoration(
+              prefixIcon:Icon(Icons.badge_outlined)),
+            items:const [
+              DropdownMenuItem(value:'member',child:Text('Member')),
+              DropdownMenuItem(value:'supervisor',child:Text('Supervisor')),
+              DropdownMenuItem(value:'engineer',child:Text('Engineer')),
+            ],
+            onChanged:(role){if(role!=null)setState(()=>requestedRole=role);},
+          ),
+          const InfoBanner('An administrator must assign the worker to a '
+            'team and group to activate the approved role.',color:cyNavy),
           const FormLabel('Initial login password *'),
           TextField(controller:initialPassword,obscureText:true,
             decoration:const InputDecoration(prefixIcon:Icon(Icons.lock_outline),
@@ -453,7 +469,8 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
                     throw ArgumentError('New worker needs a password of 8+ characters');
                   }
                   await s.registerWorkerRemote(name:name.text,
-                    username:username.text,hourlyRate:value,password:initialPassword.text);
+                    username:username.text,hourlyRate:value,password:initialPassword.text,
+                    requestedRole:requestedRole);
                 }
               }else if(isEdit){
                 s.setWorkerRate(widget.workerId!,name:name.text,username:username.text,rate:value);

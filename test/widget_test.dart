@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cytech_mms/core/permit_evidence.dart';
@@ -8,6 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cytech_mms/main.dart';
 import 'package:cytech_mms/core/app_store.dart';
+import 'package:cytech_mms/core/workforce_controller.dart';
+import 'package:cytech_mms/core/production_app_store.dart';
+import 'package:cytech_mms/core/manpower_api.dart';
+import 'package:get/get.dart';
 import 'package:cytech_mms/core/cytech_theme.dart';
 import 'package:cytech_mms/screens/group_room.dart';
 import 'package:cytech_mms/core/payroll.dart';
@@ -28,6 +33,126 @@ void main(){
     evidence=PermitEvidence(code:'16385',imagePath:file.path,scannedAt:'2026-11-21T10:00:00');
   });
   tearDown(()async{await evidenceDirectory.delete(recursive:true);});
+
+  test('production refresh joins a concurrent in-flight request',() async {
+    final api=_RecordingManpowerApi();
+    final store=ProductionAppStore(api:api);
+    api.token='session-test';
+    final gate=Completer<Map<String,dynamic>>();
+    api.nextBootstrap=gate;
+    try{
+      final a=store.refresh();
+      final b=store.refresh();
+      expect(api.bootstrapCalls,1);
+      gate.complete(api.snapshot());
+      await Future.wait([a,b]);
+      expect(store.people.length,1);
+      expect(store.isAdmin,isTrue);
+    }finally{store.dispose();}
+  });
+
+  test('real Admin worker creation sends approved requested role to backend',()async{
+    final api=_RecordingManpowerApi();api.token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      final id=await store.registerWorkerRemote(
+        name:'New Supervisor',username:'newsupervisor',
+        hourlyRate:275,password:'StrongPassword#2026',
+        requestedRole:'supervisor');
+      expect(id,'new-worker-id');
+      expect(api.lastWorkerRequest?['requestedRole'],'supervisor');
+      expect(api.lastWorkerRequest?['hourlyRate'],275.0);
+      expect(api.bootstrapCalls,2); // after write, fetch fresh SQL snapshot
+    }finally{store.dispose();}
+  });
+
+  test('successful server write is not falsely reported as unsaved if refresh fails',()async{
+    final api=_RecordingManpowerApi();api.token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      api.failNextBootstrap=true;
+      final id=await store.registerWorkerRemote(
+        name:'Test Engineer',username:'newengineer',
+        hourlyRate:210,password:'StrongPassword#2026',
+        requestedRole:'engineer');
+      expect(id,'new-worker-id');
+      expect(store.storageError,contains('Saved to Cytech server'));
+      expect(api.lastWorkerRequest?['requestedRole'],'engineer');
+    }finally{store.dispose();}
+  });
+
+  test('GetX controller follows authorization and resets inaccessible tabs',()async{
+    final store=AppStore();await store.initialize();
+    if(Get.isRegistered<WorkforceController>()){
+      Get.delete<WorkforceController>(force:true);
+    }
+    final controller=Get.put(WorkforceController(store));
+    try{
+      expect(controller.signedIn.value,isFalse);
+      store.enter(username:'admin');
+      expect(controller.signedIn.value,isTrue);
+      expect(controller.visibleTabs,7);
+      controller.goToTab(6); // Admin Users
+      expect(controller.activeTab.value,6);
+
+      store.demoAs('fahim'); // Engineer in Site Alpha, Supervisor in Warehouse
+      expect(controller.visibleTabs,6);
+      expect(controller.activeTab.value,0);
+      expect(store.hasEngineerRole,isTrue);
+      controller.goToTab(5); // Engineer approvals
+      expect(controller.activeTab.value,5);
+
+      store.demoAs('rafi'); // Member only, no approvals or payroll
+      expect(store.currentRole,'Member');
+      expect(controller.visibleTabs,5);
+      expect(controller.activeTab.value,0);
+      controller.goToTab(6);
+      expect(controller.activeTab.value,0);
+      controller.changeFilter('With issues');
+      expect(controller.groupFilter.value,'With issues');
+
+      store.signOut();
+      expect(controller.signedIn.value,isFalse);
+      expect(controller.activeTab.value,0);
+    }finally{
+      Get.delete<WorkforceController>(force:true);
+      store.dispose();
+    }
+  });
+
+  test('role matrix retains demo privileges and denies cross-group escalation',()async{
+    final store=AppStore();await store.initialize();
+    try{
+      final site=store.group('group-1');
+      final warehouse=store.group('group-2');
+      store.enter(username:'admin');
+      expect(store.isAdmin,isTrue);
+      expect(store.canPublish(site),isTrue);
+      expect(store.canReview(site),isTrue);
+      expect(store.canComplain(site),isFalse);
+
+      store.demoAs('ayesha');
+      expect(store.currentRole,'Supervisor');
+      expect(store.canPublish(site),isTrue);
+      expect(store.canPublish(warehouse),isFalse);
+      expect(store.canComplain(site),isFalse);
+
+      store.demoAs('fahim');
+      expect(store.canPublish(warehouse),isTrue);
+      expect(store.canPublish(site),isFalse);
+      expect(store.canComplain(site),isTrue);
+      expect(store.canComplain(warehouse),isFalse);
+
+      store.demoAs('rafi');
+      expect(store.currentRole,'Member');
+      expect(store.canSee(site),isTrue);
+      expect(store.canPublish(site),isFalse);
+      expect(store.canComplain(site),isFalse);
+      expect(store.hasEngineerRole,isFalse);
+    }finally{store.dispose();}
+  });
 
   test('seeded project data contains people, teams, groups and group events',()async{
     final store=AppStore();await store.initialize();
@@ -397,4 +522,46 @@ void main(){
     expect(find.text('Admin access required.'),findsOneWidget);
   });
 
+}
+
+
+class _RecordingManpowerApi extends ManpowerApi {
+  _RecordingManpowerApi() : super(baseUrl:'https://cytechbd.com/api/v1/manpower');
+  int bootstrapCalls=0;
+  bool failNextBootstrap=false;
+  Completer<Map<String,dynamic>>? nextBootstrap;
+  Map<String,dynamic>? lastWorkerRequest;
+
+  Map<String,dynamic> snapshot()=>{
+    'currentUserId':'admin-1',
+    'overtimeMultiplier':1.5,
+    'people':[{
+      'id':'admin-1','name':'Cytech Admin','username':'cytech',
+      'isAdmin':true,'requestedRole':'member','isActive':true,
+    }],
+    'teams':[],'groups':[],'events':[],'complaints':[],
+    'workNotices':[],'attendance':[],
+  };
+
+  @override
+  Future<dynamic> request(String method,String path,{Object? body}) async {
+    if(method=='GET'&&path=='/bootstrap'){
+      bootstrapCalls++;
+      if(failNextBootstrap){
+        failNextBootstrap=false;
+        throw ManpowerApiException(503,'Temporary sync outage');
+      }
+      final gate=nextBootstrap;
+      if(gate!=null){
+        nextBootstrap=null;
+        return gate.future;
+      }
+      return snapshot();
+    }
+    if(method=='POST'&&path=='/workers'){
+      lastWorkerRequest=Map<String,dynamic>.from(body! as Map);
+      return {'id':'new-worker-id'};
+    }
+    throw StateError('Unexpected request: $method $path');
+  }
 }

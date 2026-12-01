@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import '../core/workforce_controller.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
@@ -14,16 +16,41 @@ void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
 }
 class MainShell extends StatefulWidget{
-  const MainShell({super.key,required this.store});
+  const MainShell({super.key,required this.store,this.controller});
   final AppStore store;
+  final WorkforceController? controller;
   @override State<MainShell> createState()=>_MainShellState();
 }
 class _MainShellState extends State<MainShell>{
-  int tab=0; String groupFilter='All';String search='';
+  int _tab=0; String _groupFilter='All';String _search='';
   final searchController=TextEditingController();
   @override void dispose(){searchController.dispose();super.dispose();}
   AppStore get store=>widget.store;
-  @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_){
+  int get tab=>widget.controller?.activeTab.value??_tab;
+  String get groupFilter=>widget.controller?.groupFilter.value??_groupFilter;
+  String get search=>widget.controller?.groupSearch.value??_search;
+  void changeTab(int value){
+    if(widget.controller case final controller?){controller.goToTab(value);}
+    else{setState(()=>_tab=value);}
+  }
+  void changeFilter(String value){
+    if(widget.controller case final controller?){controller.changeFilter(value);}
+    else{setState(()=>_groupFilter=value);}
+  }
+  void changeSearch(String value){
+    if(widget.controller case final controller?){controller.changeSearch(value);}
+    else{setState(()=>_search=value);}
+  }
+  @override Widget build(BuildContext context){
+    final controller=widget.controller;
+    if(controller==null)return AnimatedBuilder(animation:store,
+      builder:(context,_)=>_buildShell(context));
+    return Obx((){
+      controller.revision.value;
+      return _buildShell(context);
+    });
+  }
+  Widget _buildShell(BuildContext context){
     final titles=['Workspace','Groups','Public Notices','Teams',
       store.isAdmin?'Accounts':'Profile',if(store.isAdmin)'Attendance Records',
       if(store.isAdmin)'Users & Roles',
@@ -97,7 +124,7 @@ class _MainShellState extends State<MainShell>{
           ].asMap().entries)SizedBox(width:store.isAdmin?73:64,child:InkWell(
             key:Key('dock_'+item.key.toString()),
             borderRadius:BorderRadius.circular(16),
-            onTap:()=>setState(()=>tab=item.key),
+            onTap:()=>changeTab(item.key),
             child:AnimatedContainer(duration:const Duration(milliseconds:200),
               padding:const EdgeInsets.symmetric(vertical:8,horizontal:2),
               decoration:BoxDecoration(
@@ -122,7 +149,7 @@ class _MainShellState extends State<MainShell>{
         ])),
       )),
     );
-  });
+  }
 
   Widget _dashboard(){
     final groups=store.visibleGroups,teams=store.visibleTeams;
@@ -139,7 +166,7 @@ class _MainShellState extends State<MainShell>{
             const BrandLockup(dark:true,compact:true),const Spacer(),
             InkWell(onTap:()=>store.isAdmin?Navigator.push(context,MaterialPageRoute(
               builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Profile')),
-                body:SafeArea(child:_profile())))):setState(()=>tab=4),
+                body:SafeArea(child:_profile())))):changeTab(4),
               child:PersonAvatar(store.me,size:40)),
           ]),
           const SizedBox(height:27),
@@ -171,7 +198,7 @@ class _MainShellState extends State<MainShell>{
               key:const Key('pending_approval_warning'),
               color:const Color(0xFFB91C1C),borderRadius:BorderRadius.circular(17),
               clipBehavior:Clip.antiAlias,
-              child:InkWell(onTap:()=>setState(()=>tab=5),child:Padding(
+              child:InkWell(onTap:()=>changeTab(5),child:Padding(
                 padding:const EdgeInsets.all(15),child:Row(children:[
                   Container(padding:const EdgeInsets.all(9),
                     decoration:BoxDecoration(color:const Color(0x33FFFFFF),
@@ -197,11 +224,11 @@ class _MainShellState extends State<MainShell>{
           Row(children:[
             Expanded(child:_shortcut(
               icon:Icons.forum_rounded,title:'Group workspace',subtitle:'Chat & notices',
-              orange:true,onTap:()=>setState(()=>tab=1))),
+              orange:true,onTap:()=>changeTab(1))),
             const SizedBox(width:11),
             Expanded(child:_shortcut(
               icon:Icons.groups_2_outlined,title:'Manage teams',subtitle:'Members & roles',
-              onTap:()=>setState(()=>tab=3))),
+              onTap:()=>changeTab(3))),
           ]),
           if(store.isAdmin)...[
             const SizedBox(height:10),
@@ -215,12 +242,12 @@ class _MainShellState extends State<MainShell>{
                 onTap:()=>pushPage(context,TeamEditor(store:store)))),
             ]),
           ],
-          SectionTitle('Active workspaces',action:'VIEW ALL',onTap:()=>setState(()=>tab=1)),
+          SectionTitle('Active workspaces',action:'VIEW ALL',onTap:()=>changeTab(1)),
           if(groups.isEmpty)const EmptyPanel(title:'No groups yet',
             message:'An admin can create a group and assign you to it.',icon:Icons.forum_outlined),
           for(final g in groups.take(3))Padding(padding:const EdgeInsets.only(bottom:9),
             child:_groupCard(g)),
-          SectionTitle('Latest operational updates',action:'GROUPS',onTap:()=>setState(()=>tab=1)),
+          SectionTitle('Latest operational updates',action:'GROUPS',onTap:()=>changeTab(1)),
           _updates(groups),
           const SizedBox(height:10),
           if(store is! ProductionAppStore)
@@ -351,7 +378,7 @@ class _MainShellState extends State<MainShell>{
       const Text('Chat, attendance notices, engineering issues and team members.',
         style:TextStyle(color:cyMuted,fontSize:12,height:1.55)),
       const SizedBox(height:18),
-      TextField(controller:searchController,onChanged:(v)=>setState(()=>search=v),
+      TextField(controller:searchController,onChanged:(v)=>changeSearch(v),
         decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
           hintText:'Search your groups...')),
       const SizedBox(height:13),
@@ -360,7 +387,7 @@ class _MainShellState extends State<MainShell>{
           Padding(padding:const EdgeInsets.only(right:7),child:ChoiceChip(
             label:Text(filter,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800)),
             selected:groupFilter==filter,
-            onSelected:(_)=>setState(()=>groupFilter=filter),
+            onSelected:(_)=>changeFilter(filter),
             selectedColor:cyNavy,backgroundColor:Colors.white,
             labelStyle:TextStyle(color:groupFilter==filter?Colors.white:cyMuted),
             side:BorderSide(color:groupFilter==filter?cyNavy:cyLine))),
@@ -437,7 +464,7 @@ class _MainShellState extends State<MainShell>{
       child:CyCard(onTap:(){
         store.demoAs(entry.$1);
         Navigator.of(context).popUntil((route)=>route.isFirst);
-        setState(()=>tab=0);
+        changeTab(0);
         toast(context,'Previewing as '+entry.$2);
       },child:Row(children:[
         PersonAvatar(store.person(entry.$1)),const SizedBox(width:12),
