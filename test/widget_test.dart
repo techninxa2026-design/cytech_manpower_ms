@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cytech_mms/main.dart';
 import 'package:cytech_mms/core/app_store.dart';
+import 'package:cytech_mms/core/workforce_controller.dart';
+import 'package:get/get.dart';
 import 'package:cytech_mms/core/cytech_theme.dart';
 import 'package:cytech_mms/screens/group_room.dart';
 import 'package:cytech_mms/core/payroll.dart';
@@ -28,6 +30,77 @@ void main(){
     evidence=PermitEvidence(code:'16385',imagePath:file.path,scannedAt:'2026-11-21T10:00:00');
   });
   tearDown(()async{await evidenceDirectory.delete(recursive:true);});
+
+  test('GetX controller follows authorization and resets inaccessible tabs',()async{
+    final store=AppStore();await store.initialize();
+    if(Get.isRegistered<WorkforceController>()){
+      Get.delete<WorkforceController>(force:true);
+    }
+    final controller=Get.put(WorkforceController(store));
+    try{
+      expect(controller.signedIn.value,isFalse);
+      store.enter(username:'admin');
+      expect(controller.signedIn.value,isTrue);
+      expect(controller.visibleTabs,7);
+      controller.goToTab(6); // Admin Users
+      expect(controller.activeTab.value,6);
+
+      store.demoAs('fahim'); // Engineer in Site Alpha, Supervisor in Warehouse
+      expect(controller.visibleTabs,6);
+      expect(controller.activeTab.value,0);
+      expect(store.hasEngineerRole,isTrue);
+      controller.goToTab(5); // Engineer approvals
+      expect(controller.activeTab.value,5);
+
+      store.demoAs('rafi'); // Member only, no approvals or payroll
+      expect(store.currentRole,'Member');
+      expect(controller.visibleTabs,5);
+      expect(controller.activeTab.value,0);
+      controller.goToTab(6);
+      expect(controller.activeTab.value,0);
+      controller.changeFilter('With issues');
+      expect(controller.groupFilter.value,'With issues');
+
+      store.signOut();
+      expect(controller.signedIn.value,isFalse);
+      expect(controller.activeTab.value,0);
+    }finally{
+      Get.delete<WorkforceController>(force:true);
+      store.dispose();
+    }
+  });
+
+  test('role matrix retains demo privileges and denies cross-group escalation',()async{
+    final store=AppStore();await store.initialize();
+    try{
+      final site=store.group('group-1');
+      final warehouse=store.group('group-2');
+      store.enter(username:'admin');
+      expect(store.isAdmin,isTrue);
+      expect(store.canPublish(site),isTrue);
+      expect(store.canReview(site),isTrue);
+      expect(store.canComplain(site),isFalse);
+
+      store.demoAs('ayesha');
+      expect(store.currentRole,'Supervisor');
+      expect(store.canPublish(site),isTrue);
+      expect(store.canPublish(warehouse),isFalse);
+      expect(store.canComplain(site),isFalse);
+
+      store.demoAs('fahim');
+      expect(store.canPublish(warehouse),isTrue);
+      expect(store.canPublish(site),isFalse);
+      expect(store.canComplain(site),isTrue);
+      expect(store.canComplain(warehouse),isFalse);
+
+      store.demoAs('rafi');
+      expect(store.currentRole,'Member');
+      expect(store.canSee(site),isTrue);
+      expect(store.canPublish(site),isFalse);
+      expect(store.canComplain(site),isFalse);
+      expect(store.hasEngineerRole,isFalse);
+    }finally{store.dispose();}
+  });
 
   test('seeded project data contains people, teams, groups and group events',()async{
     final store=AppStore();await store.initialize();
