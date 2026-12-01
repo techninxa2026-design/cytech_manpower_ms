@@ -16,6 +16,8 @@ class _EntryFlowState extends State<EntryFlow>{
   final confirmation=TextEditingController();
   final fullName=TextEditingController();
   bool submitting=false;
+  bool showPassword=false;
+  bool showConfirmation=false;
   @override void dispose(){username.dispose();password.dispose();confirmation.dispose();fullName.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     return switch(step){
@@ -100,6 +102,7 @@ class _EntryFlowState extends State<EntryFlow>{
         ])),
       )))));
   Widget _auth(bool register)=>Scaffold(body:SafeArea(child:SingleChildScrollView(
+    keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
     padding:const EdgeInsets.fromLTRB(25,22,25,30),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         IconButton(onPressed:()=>setState(()=>step='splash'),
@@ -121,6 +124,8 @@ class _EntryFlowState extends State<EntryFlow>{
         if(register)...[
           const FormLabel('Full name'),
           TextField(controller:fullName,autofillHints:const [AutofillHints.name],
+            keyboardType:TextInputType.name,textCapitalization:TextCapitalization.words,
+            textInputAction:TextInputAction.next,
             decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined),
               hintText:'Your full name')),
         ],
@@ -128,6 +133,7 @@ class _EntryFlowState extends State<EntryFlow>{
           const FormLabel('Select your role'),
           DropdownButtonFormField<String>(
             key:const Key('register_role'),
+            isExpanded:true,
             initialValue:requestedRole,
             decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined)),
             items:const [
@@ -148,18 +154,36 @@ class _EntryFlowState extends State<EntryFlow>{
         ],
         const FormLabel('Username'),
         TextField(key:const Key('auth_username'),controller:username,
+          autofillHints:const [AutofillHints.username],
+          autocorrect:false,enableSuggestions:false,
           textInputAction:TextInputAction.next,
           decoration:const InputDecoration(prefixIcon:Icon(Icons.person_outline_rounded),
             hintText:'Enter username')),
         const FormLabel('Password'),
-        TextField(key:const Key('auth_password'),controller:password,obscureText:true,
-          decoration:const InputDecoration(prefixIcon:Icon(Icons.lock_outline_rounded),
-            hintText:'Enter password')),
+        TextField(key:const Key('auth_password'),controller:password,
+          obscureText:!showPassword,autocorrect:false,enableSuggestions:false,
+          autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],
+          textInputAction:register?TextInputAction.next:TextInputAction.done,
+          decoration:InputDecoration(prefixIcon:const Icon(Icons.lock_outline_rounded),
+            hintText:'Enter password',
+            suffixIcon:IconButton(
+              key:const Key('toggle_password_visibility'),
+              tooltip:showPassword?'Hide password':'Show password',
+              onPressed:()=>setState(()=>showPassword=!showPassword),
+              icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
         if(register)...[
           const FormLabel('Confirm password'),
-          TextField(controller:confirmation,obscureText:true,
-            decoration:const InputDecoration(prefixIcon:Icon(Icons.verified_user_outlined),
-              hintText:'Repeat password')),
+          TextField(controller:confirmation,obscureText:!showConfirmation,
+            autocorrect:false,enableSuggestions:false,
+            autofillHints:const [AutofillHints.newPassword],
+            textInputAction:TextInputAction.done,
+            decoration:InputDecoration(prefixIcon:const Icon(Icons.verified_user_outlined),
+              hintText:'Repeat password',
+              suffixIcon:IconButton(
+                key:const Key('toggle_confirmation_visibility'),
+                tooltip:showConfirmation?'Hide confirmation':'Show confirmation',
+                onPressed:()=>setState(()=>showConfirmation=!showConfirmation),
+                icon:Icon(showConfirmation?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
         ],
         const SizedBox(height:26),
         SizedBox(width:double.infinity,child:FilledButton(
