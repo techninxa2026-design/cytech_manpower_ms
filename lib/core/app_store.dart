@@ -8,15 +8,19 @@ String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 String dayKey(DateTime date) => date.toIso8601String().substring(0, 10);
 
 class Person {
-  Person({required this.id, required this.name, required this.username, this.isAdmin = false,this.hourlyRate});
+  Person({required this.id, required this.name, required this.username, this.isAdmin = false,this.hourlyRate,this.isActive = true,this.requestedRole = 'member'});
   final String id, name, username;
   final bool isAdmin;
+  final bool isActive;
+  final String requestedRole;
   final double? hourlyRate;
   factory Person.fromJson(Map<String, dynamic> m) => Person(
     id: m['id'] as String, name: m['name'] as String,
     username: m['username'] as String, isAdmin: m['isAdmin'] == true,
+    isActive:m['isActive'] != false,
+    requestedRole:(m['requestedRole'] as String?) ?? 'member',
     hourlyRate:(m['hourlyRate'] as num?)?.toDouble());
-  Map<String, dynamic> toJson() => {'id':id,'name':name,'username':username,'isAdmin':isAdmin,'hourlyRate':hourlyRate};
+  Map<String, dynamic> toJson() => {'id':id,'name':name,'username':username,'isAdmin':isAdmin,'isActive':isActive,'requestedRole':requestedRole,'hourlyRate':hourlyRate};
 }
 class CrewTeam {
   CrewTeam({required this.id, required this.name, required this.description, required this.memberIds});
