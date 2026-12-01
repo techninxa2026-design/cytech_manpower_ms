@@ -58,9 +58,18 @@ class ManpowerApi {
           'Content-Disposition: form-data; name="${item.key}"\r\n\r\n'
           '${item.value}\r\n'));
     }
+    final header = await file.openRead(0, 12)
+        .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+    final isPng = header.length >= 8 &&
+        header[0] == 137 && header[1] == 80 && header[2] == 78 && header[3] == 71;
+    final isWebp = header.length >= 12 &&
+        String.fromCharCodes(header.sublist(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(header.sublist(8, 12)) == 'WEBP';
+    final mime = isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
+    final ext = isPng ? '.png' : isWebp ? '.webp' : '.jpg';
     req.add(utf8.encode('--$boundary\r\n'
-        'Content-Disposition: form-data; name="$fileField"; filename="permit.jpg"\r\n'
-        'Content-Type: image/jpeg\r\n\r\n'));
+        'Content-Disposition: form-data; name="$fileField"; filename="upload$ext"\r\n'
+        'Content-Type: $mime\r\n\r\n'));
     await req.addStream(file.openRead());
     req.add(utf8.encode('\r\n--$boundary--\r\n'));
     return _readResponse(req);
