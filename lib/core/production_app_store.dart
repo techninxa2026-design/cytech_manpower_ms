@@ -396,6 +396,14 @@ class ProductionAppStore extends AppStore {
       'password':password?.isEmpty==true?null:password
     }));
   }
+  /// Revokes the user's access on the same SQL backend used by the web portal.
+  /// Server preserves attendance/payroll/permit history.
+  Future<void> deleteUserRemote(String id) async {
+    if(!isAdmin)throw StateError('Administrator access required.');
+    if(id==currentUserId)throw StateError('You cannot delete your own account.');
+    await _submit(() => api.request('DELETE','/users/$id'));
+  }
+
   Future<void> assignUserRemote({
     required String userId,required String teamId,
     required String groupId,required String role,

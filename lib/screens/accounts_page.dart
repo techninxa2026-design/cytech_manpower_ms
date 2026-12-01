@@ -152,8 +152,8 @@ class _AccountsCenterState extends State<AccountsCenter>{
       ]else if(section=='rates')...[
         const InfoBanner('Set each registered worker’s hourly wage in taka. '
           'A new rate affects future reports; published attendance retains its original rate.'),
-        SectionTitle('Worker wage directory',action:store.people.where((p)=>!p.isAdmin).length.toString()+' WORKERS'),
-        for(final p in store.people.where((p)=>!p.isAdmin))
+        SectionTitle('Worker wage directory',action:store.people.where((p)=>!p.isAdmin&&!p.isDeleted).length.toString()+' WORKERS'),
+        for(final p in store.people.where((p)=>!p.isAdmin&&!p.isDeleted))
           Padding(padding:const EdgeInsets.only(bottom:8),
             child:CyCard(onTap:()=>_openWorkerEditor(p.id),child:Row(children:[
               PersonAvatar(p),const SizedBox(width:11),

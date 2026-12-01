@@ -137,6 +137,65 @@ class _UsersCenterState extends State<UsersCenter> {
           ]))),
     );
   }
+  Future<void> deletePerson(Person person) async {
+    if(!store.isAdmin || production==null || person.isAdmin ||
+        person.id==store.currentUserId)return;
+    final confirm=TextEditingController();
+    try{
+      final accepted=await showDialog<bool>(context:context,
+        builder:(dialogContext)=>StatefulBuilder(builder:(dialogContext,update)=>
+          AlertDialog(
+            title:const Row(children:[
+              Icon(Icons.warning_amber_rounded,color:Color(0xFFB82926)),
+              SizedBox(width:9),
+              Expanded(child:Text('Delete user?',style:TextStyle(
+                fontWeight:FontWeight.w900,color:cyNavy))),
+            ]),
+            content:SingleChildScrollView(child:Column(
+              mainAxisSize:MainAxisSize.min,
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Delete the account for '+person.name+' from both web and Android?',
+                style:const TextStyle(fontWeight:FontWeight.w700,color:cyNavy)),
+              const SizedBox(height:12),
+              const Text('This blocks sign-in, revokes active sessions and removes '
+                'team and group assignments. Historical attendance, payroll, '
+                'approvals and Work Permits are preserved.',
+                style:TextStyle(color:cyMuted,fontSize:12,height:1.5)),
+              const SizedBox(height:15),
+              Text('Type the username to confirm: '+person.username,
+                style:const TextStyle(color:cyNavy,fontSize:12,
+                  fontWeight:FontWeight.w800)),
+              const SizedBox(height:8),
+              TextField(controller:confirm,autocorrect:false,
+                enableSuggestions:false,onChanged:(_)=>update((){}),
+                decoration:const InputDecoration(
+                  hintText:'Enter exact username',isDense:true)),
+            ])),
+            actions:[
+              TextButton(onPressed:()=>Navigator.pop(dialogContext,false),
+                child:const Text('CANCEL')),
+              FilledButton(
+                style:FilledButton.styleFrom(backgroundColor:const Color(0xFFB82926)),
+                onPressed:confirm.text.trim().toLowerCase()==person.username.toLowerCase()
+                  ? ()=>Navigator.pop(dialogContext,true):null,
+                child:const Text('DELETE USER')),
+            ],
+          ),
+        ),
+      );
+      if(accepted!=true || !mounted)return;
+      setState(()=>busy=true);
+      try{
+        await production!.deleteUserRemote(person.id);
+        if(mounted)toast(context,'User removed from active accounts.');
+      }catch(e){
+        if(mounted)toast(context,'Unable to delete user: $e');
+      }finally{
+        if(mounted)setState(()=>busy=false);
+      }
+    }finally{confirm.dispose();}
+  }
+
   Future<void> create() async {
     final name=TextEditingController();
     final username=TextEditingController();
@@ -186,7 +245,7 @@ class _UsersCenterState extends State<UsersCenter> {
   }
   @override Widget build(BuildContext context) {
     if(!store.isAdmin)return const Center(child:Text('Admin access required.'));
-    final users=store.people.where((p)=>
+    final users=store.people.where((p)=>!p.isDeleted &&
       (p.name+' '+p.username+' '+p.requestedRole).toLowerCase()
         .contains(search.toLowerCase())).toList()
       ..sort((a,b)=>a.name.compareTo(b.name));
@@ -208,11 +267,11 @@ class _UsersCenterState extends State<UsersCenter> {
             style:TextStyle(color:Color(0xFFC5D5E0),height:1.6)),
           const SizedBox(height:15),
           Wrap(spacing:7,runSpacing:7,children:[
-            StatusPill(store.people.length.toString()+' USERS',
+            StatusPill(store.people.where((p)=>!p.isDeleted).length.toString()+' USERS',
               tint:Colors.white,background:const Color(0xFF29485E)),
-            StatusPill(store.people.where((p)=>p.isActive).length.toString()+' ACTIVE',
+            StatusPill(store.people.where((p)=>p.isActive&&!p.isDeleted).length.toString()+' ACTIVE',
               tint:Colors.white,background:const Color(0xFF25634C)),
-            StatusPill(store.people.where((p)=>!p.isAdmin&&!assigned.contains(p.id))
+            StatusPill(store.people.where((p)=>!p.isDeleted&&!p.isAdmin&&!assigned.contains(p.id))
               .length.toString()+' PENDING',
               tint:Colors.white,background:const Color(0xFF71502D)),
           ]),
@@ -268,7 +327,13 @@ class _UsersCenterState extends State<UsersCenter> {
                 ()=>assign(person),
               icon:const Icon(Icons.verified_user_outlined,size:16),
               label:const Text('ASSIGN ROLE'))),
-          ])
+          ]),
+          if(!person.isAdmin&&person.id!=store.currentUserId)
+            Align(alignment:Alignment.centerRight,child:TextButton.icon(
+              onPressed:busy||production==null?null:()=>deletePerson(person),
+              icon:const Icon(Icons.delete_outline_rounded,size:17),
+              style:TextButton.styleFrom(foregroundColor:const Color(0xFFB82926)),
+              label:const Text('Delete user'))),
         ]))),
     ]);
   }

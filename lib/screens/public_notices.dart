@@ -176,8 +176,9 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
     if(!store.canPublishWorkNotice)return const Scaffold(body:Center(child:Text('Supervisor or Admin access required')));
     final teamIds=teamFilter=='all'?store.allTeamMemberIds:store.team(teamFilter).memberIds;
     final people=teamIds.toSet().map(store.person).where((p)=>
-      p.name.toLowerCase().contains(search.text.toLowerCase())||
-      p.username.toLowerCase().contains(search.text.toLowerCase())).toList();
+      !p.isDeleted&&p.isActive&&
+      (p.name.toLowerCase().contains(search.text.toLowerCase())||
+      p.username.toLowerCase().contains(search.text.toLowerCase()))).toList();
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Publish work notice',subtitle:'SUPERVISOR / OFFICIAL NOTICE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,5,19,25),children:[
