@@ -24,7 +24,22 @@ class MainShell extends StatefulWidget{
 class _MainShellState extends State<MainShell>{
   int _tab=0; String _groupFilter='All';String _search='';
   final searchController=TextEditingController();
-  @override void dispose(){searchController.dispose();super.dispose();}
+  @override void initState(){
+    super.initState();
+    widget.store.addListener(_syncSearchOnRoleChange);
+  }
+  void _syncSearchOnRoleChange(){
+    final expected=widget.controller?.groupSearch.value;
+    if(expected!=null && expected!=searchController.text){
+      searchController.value=TextEditingValue(text:expected,
+        selection:TextSelection.collapsed(offset:expected.length));
+    }
+  }
+  @override void dispose(){
+    widget.store.removeListener(_syncSearchOnRoleChange);
+    searchController.dispose();
+    super.dispose();
+  }
   AppStore get store=>widget.store;
   int get tab=>widget.controller?.activeTab.value??_tab;
   String get groupFilter=>widget.controller?.groupFilter.value??_groupFilter;
@@ -40,6 +55,58 @@ class _MainShellState extends State<MainShell>{
   void changeSearch(String value){
     if(widget.controller case final controller?){controller.changeSearch(value);}
     else{setState(()=>_search=value);}
+  }
+
+  // Keep the approved compact dock, but always provide access to every
+  // destination on narrow Android devices without requiring a hidden swipe.
+  List<(String,IconData)> get _sections=>[
+    ( 'Home',Icons.space_dashboard_rounded),
+    ( 'Groups',Icons.forum_rounded),
+    ( 'Notices',Icons.campaign_rounded),
+    ( 'Teams',Icons.groups_rounded),
+    (store.isAdmin?'Accounts':'Profile',
+      store.isAdmin?Icons.account_balance_wallet_rounded:Icons.person_rounded),
+    if(store.isAdmin)('Records',Icons.fact_check_rounded),
+    if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
+    if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
+  ];
+
+  void _openSections(){
+    final sections=_sections;
+    showModalBottomSheet<void>(
+      context:context,
+      showDragHandle:true,
+      isScrollControlled:true,
+      backgroundColor:cyCanvas,
+      builder:(sheetContext)=>SafeArea(top:false,child:ConstrainedBox(
+        constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(sheetContext).height*.78),
+        child:ListView(shrinkWrap:true,
+          padding:const EdgeInsets.fromLTRB(20,0,20,22),children:[
+            const Text('Go to section',style:TextStyle(color:cyNavy,
+              fontWeight:FontWeight.w900,fontSize:21)),
+            const SizedBox(height:7),
+            const Text('Choose any workspace area',style:TextStyle(
+              color:cyMuted,fontSize:12)),
+            const SizedBox(height:12),
+            for(final item in sections.asMap().entries)
+              ListTile(
+                key:Key('navigation_sheet_${item.key}'),
+                contentPadding:const EdgeInsets.symmetric(horizontal:12),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),
+                selected:tab==item.key,
+                selectedTileColor:cyOrangeSoft,
+                leading:Icon(item.value.$2,color:tab==item.key?cyOrange:cyNavy),
+                title:Text(item.value.$1,style:const TextStyle(fontWeight:FontWeight.w800)),
+                trailing:tab==item.key?const Icon(Icons.check_rounded,color:cyOrange):
+                  const Icon(Icons.chevron_right_rounded,color:cyMuted),
+                onTap:(){
+                  Navigator.of(sheetContext).pop();
+                  changeTab(item.key);
+                },
+              ),
+          ])),
+      )),
+    );
   }
   @override Widget build(BuildContext context){
     final controller=widget.controller;
@@ -109,19 +176,10 @@ class _MainShellState extends State<MainShell>{
           borderRadius:BorderRadius.circular(23),
           border:Border.all(color:const Color(0xFF24445C),width:1),
           boxShadow:const [BoxShadow(color:Color(0x36051B2E),blurRadius:20,offset:Offset(0,9))]),
-        child:SingleChildScrollView(scrollDirection:Axis.horizontal,
-          child:Row(children:[
-          for(final item in <(String,IconData)>[
-            ('Home',Icons.space_dashboard_rounded),
-            ('Groups',Icons.forum_rounded),
-            ('Notices',Icons.campaign_rounded),
-            ('Teams',Icons.groups_rounded),
-            (store.isAdmin?'Accounts':'Profile',
-              store.isAdmin?Icons.account_balance_wallet_rounded:Icons.person_rounded),
-            if(store.isAdmin)('Records',Icons.fact_check_rounded),
-            if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
-            if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
-          ].asMap().entries)SizedBox(width:store.isAdmin?73:64,child:InkWell(
+        child:Row(children:[
+          Expanded(child:SingleChildScrollView(scrollDirection:Axis.horizontal,
+            child:Row(children:[
+          for(final item in _sections.asMap().entries)SizedBox(width:store.isAdmin?73:64,child:InkWell(
             key:Key('dock_'+item.key.toString()),
             borderRadius:BorderRadius.circular(16),
             onTap:()=>changeTab(item.key),
@@ -146,7 +204,16 @@ class _MainShellState extends State<MainShell>{
                     fontSize:9,fontWeight:FontWeight.w900,
                     color:activeTab==item.key?Colors.white:const Color(0xFF9AB1C2)))),
               ]))))
-        ])),
+        ]))),
+          const SizedBox(width:4),
+          Container(width:1,height:40,color:const Color(0xFF31516B)),
+          IconButton(
+            key:const Key('dock_all_sections'),
+            tooltip:'All sections',
+            onPressed:_openSections,
+            icon:const Icon(Icons.grid_view_rounded,color:Colors.white,size:23),
+          ),
+        ]),
       )),
     );
   }
