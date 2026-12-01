@@ -245,7 +245,7 @@ class _UsersCenterState extends State<UsersCenter> {
   }
   @override Widget build(BuildContext context) {
     if(!store.isAdmin)return const Center(child:Text('Admin access required.'));
-    final users=store.people.where((p)=>
+    final users=store.people.where((p)=>!p.isDeleted &&
       (p.name+' '+p.username+' '+p.requestedRole).toLowerCase()
         .contains(search.toLowerCase())).toList()
       ..sort((a,b)=>a.name.compareTo(b.name));
@@ -267,11 +267,11 @@ class _UsersCenterState extends State<UsersCenter> {
             style:TextStyle(color:Color(0xFFC5D5E0),height:1.6)),
           const SizedBox(height:15),
           Wrap(spacing:7,runSpacing:7,children:[
-            StatusPill(store.people.length.toString()+' USERS',
+            StatusPill(store.people.where((p)=>!p.isDeleted).length.toString()+' USERS',
               tint:Colors.white,background:const Color(0xFF29485E)),
-            StatusPill(store.people.where((p)=>p.isActive).length.toString()+' ACTIVE',
+            StatusPill(store.people.where((p)=>p.isActive&&!p.isDeleted).length.toString()+' ACTIVE',
               tint:Colors.white,background:const Color(0xFF25634C)),
-            StatusPill(store.people.where((p)=>!p.isAdmin&&!assigned.contains(p.id))
+            StatusPill(store.people.where((p)=>!p.isDeleted&&!p.isAdmin&&!assigned.contains(p.id))
               .length.toString()+' PENDING',
               tint:Colors.white,background:const Color(0xFF71502D)),
           ]),
