@@ -303,7 +303,11 @@ class _GroupRoomState extends State<GroupRoom>{
           const SizedBox(height:10),
           SizedBox(width:double.infinity,child:FilledButton.icon(
             key:ValueKey('review_attendance_'+n.id),
-            onPressed:()=>navigate(AttendanceRecordDetail(store:s,report:n,effective:s.isCurrentAttendance(n))),
+            onPressed:()async{
+              try{if(s is ProductionAppStore)await s.ensurePermit(n.id);}
+              catch(e){if(context.mounted)toast(context,'Permit unavailable: $e');}
+              if(context.mounted)navigate(AttendanceRecordDetail(store:s,report:n,effective:s.isCurrentAttendance(n)));
+            },
             icon:const Icon(Icons.verified_outlined,size:18),label:const Text('Review & approve attendance'))),
         ],
         const SizedBox(height:10),
