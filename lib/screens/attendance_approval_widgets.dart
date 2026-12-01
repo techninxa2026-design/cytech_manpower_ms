@@ -32,7 +32,7 @@ class AttendanceApprovalSummary extends StatelessWidget {
           Expanded(child:Text(!current?'SUPERSEDED NOTICE':
             complete?'ENGINEER APPROVED':
             eligible.isEmpty?'NO ELIGIBLE ENGINEER ASSIGNED':
-            partlyApproved?'PARTIALLY APPROVED · ${pending.length} PENDING':
+            partlyApproved?'ENGINEER APPROVED':
             'AWAITING ENGINEER APPROVAL',
             style:TextStyle(color:tint,fontSize:11,fontWeight:FontWeight.w900))),
         ]),
@@ -48,7 +48,8 @@ class AttendanceApprovalSummary extends StatelessWidget {
           ])),
         if(current&&pending.isNotEmpty)...[
           const SizedBox(height:7),
-          Text(pending.contains(store.currentUserId)?'Your approval is pending · '+pending.length.toString()+' remaining':
+          Text(partlyApproved?'PARTIALLY APPROVED · ${pending.length} ENGINEER(S) PENDING':
+            pending.contains(store.currentUserId)?'Your approval is pending · '+pending.length.toString()+' remaining':
             pending.length.toString()+' assigned engineer(s) still pending',
             style:TextStyle(color:tint,fontSize:11,fontWeight:FontWeight.w700)),
           if(!compact)Text(pending.map((id)=>store.person(id).name).join(', '),
