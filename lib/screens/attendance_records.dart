@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/payroll.dart';
 import 'attendance_approval_widgets.dart';
@@ -140,8 +141,15 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
   ]);
   Widget _record(AttendanceReport a,bool effective){
     final proof=a.permit,verified=proof?.isValid??false;
-    return CyCard(onTap:()=>Navigator.push(context,MaterialPageRoute(
-      builder:(_)=>AttendanceRecordDetail(store:widget.store,report:a,effective:effective))),
+    return CyCard(onTap:()async{
+      try{
+        if(widget.store is ProductionAppStore){
+          await (widget.store as ProductionAppStore).ensurePermit(a.id);
+        }
+      }catch(e){if(context.mounted)toast(context,'Permit download unavailable: $e');}
+      if(context.mounted)Navigator.push(context,MaterialPageRoute(
+        builder:(_)=>AttendanceRecordDetail(store:widget.store,report:a,effective:effective)));
+    },
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
           if(proof!=null&&verified)ClipRRect(borderRadius:BorderRadius.circular(9),
