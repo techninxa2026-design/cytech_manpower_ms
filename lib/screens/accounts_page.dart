@@ -204,7 +204,7 @@ class _AccountsCenterState extends State<AccountsCenter>{
                if(v==null)return;
                if(store is ProductionAppStore){
                  try{
-                   await (store as ProductionAppStore).setOvertimeMultiplierRemote(v);
+                   await store.setOvertimeMultiplierRemote(v);
                    if(context.mounted)toast(context,'Overtime policy saved on server.');
                  }catch(e){
                    if(context.mounted)toast(context,'Policy not saved: $e');
