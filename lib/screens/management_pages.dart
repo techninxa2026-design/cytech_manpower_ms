@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 
 class TeamDetail extends StatelessWidget{
@@ -62,7 +63,13 @@ class TeamDetail extends StatelessWidget{
                 TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
                 FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE')),
               ]));
-            if(yes==true){store.deleteTeam(teamId);if(context.mounted)Navigator.pop(context);}
+            if(yes==true){
+              try{
+                if(store is ProductionAppStore)await (store as ProductionAppStore).deleteTeamRemote(teamId);
+                else{store.deleteTeam(teamId);}
+                if(context.mounted)Navigator.pop(context);
+              }catch(e){if(context.mounted)toast(context,'Unable to delete team: $e');}
+            }
           },icon:const Icon(Icons.delete_outline_rounded,color:Colors.redAccent),
             label:const Text('Delete team',style:TextStyle(color:Colors.redAccent))),
         ]
@@ -139,12 +146,19 @@ class _TeamEditorState extends State<TeamEditor>{
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          key:const Key('save_team'),onPressed:(){
+          key:const Key('save_team'),onPressed:()async{
             if(name.text.trim().isEmpty){toast(context,'Please enter a team name');return;}
             if(members.isEmpty){toast(context,'Select at least one team member');return;}
-            widget.store.saveTeam(id:widget.teamId,name:name.text,
-              description:description.text,members:members.toList());
-            Navigator.pop(context);
+            try{
+              if(widget.store is ProductionAppStore){
+                await (widget.store as ProductionAppStore).saveTeamRemote(id:widget.teamId,
+                  name:name.text,description:description.text,members:members.toList());
+              }else{
+                widget.store.saveTeam(id:widget.teamId,name:name.text,
+                  description:description.text,members:members.toList());
+              }
+              if(context.mounted)Navigator.pop(context);
+            }catch(e){if(context.mounted)toast(context,'Could not save team: $e');}
           },
           icon:const Icon(Icons.check_circle_outline_rounded),
           label:Text(widget.teamId==null?'CREATE TEAM':'SAVE TEAM')))),
@@ -240,14 +254,20 @@ class _GroupEditorState extends State<GroupEditor>{
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          key:const Key('save_group'),onPressed:(){
+          key:const Key('save_group'),onPressed:()async{
             if(name.text.trim().isEmpty){toast(context,'Please give the group a name');return;}
-            final id=widget.store.saveGroup(id:widget.groupId,
-              name:name.text,description:description.text,imageBase64:image??'');
-            if(widget.groupId==null){
-              Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>
-                AssignmentEditor(store:widget.store,groupId:id)));
-            }else{Navigator.pop(context);}
+            try{
+              final id=widget.store is ProductionAppStore?
+                await (widget.store as ProductionAppStore).saveGroupRemote(id:widget.groupId,
+                  name:name.text,description:description.text,imageBase64:image??''):
+                widget.store.saveGroup(id:widget.groupId,
+                  name:name.text,description:description.text,imageBase64:image??'');
+              if(!context.mounted)return;
+              if(widget.groupId==null){
+                Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>
+                  AssignmentEditor(store:widget.store,groupId:id)));
+              }else{Navigator.pop(context);}
+            }catch(e){if(context.mounted)toast(context,'Could not save group: $e');}
           },
           icon:const Icon(Icons.arrow_forward_rounded),
           label:Text(widget.groupId==null?'CONTINUE TO MEMBERS':'SAVE CHANGES')))),
@@ -353,12 +373,15 @@ class _AssignmentEditorState extends State<AssignmentEditor>{
             style:const TextStyle(color:cyMuted,fontSize:11)),
           const SizedBox(height:9),
           SizedBox(width:double.infinity,child:FilledButton.icon(
-            key:const Key('save_assignments'),onPressed:(){
+            key:const Key('save_assignments'),onPressed:()async{
               final members=selected.map((id)=>GroupMember(
                 personId:id,role:roles[id]??'member',assignedOn:dayKey(date))).toList();
-              widget.store.saveAssignments(widget.groupId,members);
-              toast(context,'Group assignments updated');
-              Navigator.pop(context);
+              try{
+                if(widget.store is ProductionAppStore){
+                  await (widget.store as ProductionAppStore).saveAssignmentsRemote(widget.groupId,members);
+                }else{widget.store.saveAssignments(widget.groupId,members);}
+                if(context.mounted){toast(context,'Group assignments updated');Navigator.pop(context);}
+              }catch(e){if(context.mounted)toast(context,'Cannot save roles: $e');}
             },
             icon:const Icon(Icons.verified_rounded),label:const Text('SAVE GROUP ASSIGNMENTS'))),
         ])),

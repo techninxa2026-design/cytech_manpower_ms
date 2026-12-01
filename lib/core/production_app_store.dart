@@ -1,0 +1,382 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'app_store.dart';
+import 'manpower_api.dart';
+import 'permit_evidence.dart';
+
+/// Production-only store. Existing AppStore remains a test fixture for the UI
+/// widget tests; the Android entry point instantiates this SQL-backed store.
+/// Server permissions are authoritative; no local demo/persona switching.
+class ProductionAppStore extends AppStore {
+  @override bool get includeAdminWorkersInPayroll => true;
+  final ManpowerApi api = ManpowerApi();
+  final FlutterSecureStorage _secure = const FlutterSecureStorage(
+      aOptions: AndroidOptions(encryptedSharedPreferences: true));
+  static const _key = 'cytech_manpower_bearer_v1';
+  Timer? _poll;
+  bool _refreshing = false;
+  final Map<String, String> _covers = {};
+
+  @override
+  Future<void> initialize() async {
+    try {
+      api.token = await _secure.read(key: _key);
+      if (api.token != null) {
+        await refresh();
+        signedIn = true;
+        _startPolling();
+      }
+    } on ManpowerApiException catch (e) {
+      if (e.status == 401) {
+        await _clearSession();
+      } else {
+        storageError = 'Cannot connect to Cytech server: ${e.message}';
+      }
+    } catch (e) {
+      storageError = 'Secure session initialization failed: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> authenticate({
+    required String username,
+    required String password,
+    String? name,
+    bool registering = false,
+  }) async {
+    if (registering) {
+      if (name == null || name.trim().length < 2) {
+        throw StateError('Enter your full name.');
+      }
+      await api.request('POST', '/auth/register', body: {
+        'name': name.trim(),
+        'username': username.trim(),
+        'password': password
+      });
+    }
+    final result = Map<String, dynamic>.from(
+        await api.request('POST', '/auth/login', body: {
+      'username': username.trim(),
+      'password': password
+    }) as Map);
+    final newToken = result['token'] as String;
+    try {
+      await _secure.write(key: _key, value: newToken);
+      api.token = newToken;
+      await refresh();
+      signedIn = true;
+      storageError = null;
+      _startPolling();
+      notifyListeners();
+    } catch (e) {
+      await _clearSession();
+      rethrow;
+    }
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (signedIn) unawaited(_quietRefresh());
+    });
+  }
+  Future<void> _quietRefresh() async {
+    try {
+      await refresh();
+    } catch (e) {
+      if (e is ManpowerApiException && e.status == 401) {
+        await _clearSession();
+      } else {
+        storageError = 'Sync unavailable: $e';
+        notifyListeners();
+      }
+    }
+  }
+  Future<void> _clearSession() async {
+    _poll?.cancel();
+    await _secure.delete(key: _key);
+    api.token = null;
+    signedIn = false;
+    people.clear(); teams.clear(); groups.clear(); events.clear();
+    attendance.clear(); complaints.clear(); workNotices.clear();
+    _covers.clear();
+    // Protected permit scans must not remain cached on a shared device once
+    // the user's session is revoked or the user signs out.
+    try{
+      final root = await getApplicationSupportDirectory();
+      final evidence = Directory('${root.path}/manpower-permits');
+      if(await evidence.exists())await evidence.delete(recursive:true);
+    }catch(e){
+      storageError = 'Unable to clear locally cached permit evidence: $e';
+    }
+    notifyListeners();
+  }
+  Future<void> logout() async {
+    try { await api.request('POST', '/auth/logout'); }
+    finally { await _clearSession(); }
+  }
+  @override void signOut() { unawaited(logout()); }
+  @override void enter({String username = '', bool registering = false}) {
+    throw StateError('Use secure server sign-in with password.');
+  }
+  @override void demoAs(String id) {
+    throw StateError('Role switching is unavailable in production.');
+  }
+
+  Future<void> refresh() async {
+    if (_refreshing) return;
+    if (api.token == null) throw StateError('Sign in to connect.');
+    _refreshing = true;
+    try {
+      final snapshot = Map<String, dynamic>.from(
+          await api.request('GET', '/bootstrap') as Map);
+      List<T> parse<T>(String key, T Function(Map<String, dynamic>) fromJson) =>
+          (snapshot[key] as List? ?? [])
+              .map((e) => fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      final newPeople = parse('people', Person.fromJson);
+      final newTeams = parse('teams', CrewTeam.fromJson);
+      final rawGroups = (snapshot['groups'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final newGroups = <WorkGroup>[];
+      for (final raw in rawGroups) {
+        final id = raw['id'] as String;
+        final path = raw['imageUrl'] as String?;
+        if (path != null && !_covers.containsKey(id)) {
+          try { _covers[id] = base64Encode(await api.bytes(path)); }
+          catch (_) {/* A missing optional group cover must not block login. */}
+        }
+        raw['imageBase64'] = _covers[id];
+        newGroups.add(WorkGroup.fromJson(raw));
+      }
+      final newEvents = parse('events', GroupEvent.fromJson);
+      final newComplaints = parse('complaints', GroupComplaint.fromJson);
+      final newNotices = parse('workNotices', WorkNotice.fromJson);
+      final rawAttendance = (snapshot['attendance'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final newAttendance = <AttendanceReport>[];
+      for (final raw in rawAttendance) {
+        if (raw['permit'] is Map) {
+          final evidence = Map<String, dynamic>.from(raw['permit'] as Map);
+          final location = evidence['imagePath'] as String?;
+          if (location != null && location.startsWith('/api/v1/manpower/')) {
+            final file = await _localEvidencePath(raw['id'] as String);
+            if (await File(file).exists() && await File(file).length() > 0) {
+              evidence['imagePath'] = file;
+            }
+            raw['permit'] = evidence;
+          }
+        }
+        newAttendance.add(AttendanceReport.fromJson(raw));
+      }
+      people..clear()..addAll(newPeople);
+      teams..clear()..addAll(newTeams);
+      groups..clear()..addAll(newGroups);
+      events..clear()..addAll(newEvents);
+      complaints..clear()..addAll(newComplaints);
+      workNotices..clear()..addAll(newNotices);
+      attendance..clear()..addAll(newAttendance);
+      currentUserId = snapshot['currentUserId'] as String;
+      overtimeMultiplier = (snapshot['overtimeMultiplier'] as num).toDouble();
+      storageError = null;
+      notifyListeners();
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<String> _localEvidencePath(String reportId) async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/manpower-permits');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return '${dir.path}/$reportId.jpg';
+  }
+  Future<void> ensurePermit(String reportId) async {
+    final index = attendance.indexWhere((a) => a.id == reportId);
+    if (index < 0) return;
+    final proof = attendance[index].permit;
+    if (proof == null || proof.isValid) return;
+    final path = await _localEvidencePath(reportId);
+    if (!await File(path).exists() || await File(path).length() == 0) {
+      final bytes = await api.bytes('/attendance/$reportId/permit');
+      await File(path).writeAsBytes(bytes, flush: true);
+    }
+    final report = attendance[index];
+    attendance[index] = AttendanceReport.fromJson({
+      ...report.toJson(),
+      'permit': {
+        'code': proof.code, 'imagePath': path, 'scannedAt': proof.scannedAt
+      }
+    });
+    notifyListeners();
+  }
+
+  Future<void> ensurePermits(Iterable<AttendanceReport> reports) async {
+    for (final report in reports) {
+      if (report.permit != null) {
+        try { await ensurePermit(report.id); }
+        catch (e) { storageError = 'Evidence download failed: $e'; }
+      }
+    }
+  }
+
+  Future<T> _submit<T>(Future<T> Function() work) async {
+    try {
+      final result = await work();
+      await refresh();
+      storageError = null;
+      return result;
+    } catch (e) {
+      storageError = 'Server did not save changes: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+  void _background(Future<dynamic> Function() work) {
+    unawaited(_submit(work).catchError((Object e) {
+      storageError = 'Action failed: $e';
+      notifyListeners();
+      return null;
+    }));
+  }
+
+  Future<void> saveTeamRemote({String? id, required String name,
+      required String description, required List<String> members}) async {
+    await _submit(() => api.request('POST', '/teams', body: {
+      'id': id, 'name': name, 'description': description, 'memberIds': members
+    }));
+  }
+  @override void saveTeam({String? id, required String name,
+      required String description, required List<String> members}) {
+    _background(() => api.request('POST', '/teams', body: {
+      'id': id, 'name': name, 'description': description, 'memberIds': members
+    }));
+  }
+  Future<void> deleteTeamRemote(String id) async =>
+      _submit(() => api.request('DELETE', '/teams/$id'));
+  @override void deleteTeam(String id) =>
+      _background(() => api.request('DELETE', '/teams/$id'));
+
+  Future<String> saveGroupRemote({String? id, required String name,
+      required String description, String? imageBase64}) async {
+    return _submit(() async {
+      final response = Map<String, dynamic>.from(
+          await api.request('POST', '/groups', body: {
+        'id': id, 'name': name, 'description': description
+      }) as Map);
+      final groupId = response['id'] as String;
+      if (imageBase64 != null && imageBase64.isNotEmpty) {
+        final base = await getTemporaryDirectory();
+        final path = '${base.path}/cytech-group-$groupId.jpg';
+        try {
+          await File(path).writeAsBytes(base64Decode(imageBase64), flush: true);
+          await api.multipart('/groups/$groupId/image', {},
+              fileField: 'image', filePath: path);
+          _covers.remove(groupId);
+        } finally {
+          final f=File(path);if(await f.exists())await f.delete();
+        }
+      }
+      return groupId;
+    });
+  }
+  @override String saveGroup({String? id, required String name,
+      required String description, String? imageBase64}) {
+    throw StateError('Production groups must use saveGroupRemote().');
+  }
+  @override void deleteGroup(String id) =>
+      _background(() => api.request('POST', '/groups/$id/archive'));
+
+  Future<void> saveAssignmentsRemote(String groupId,List<GroupMember> desired) async {
+    await _submit(() => api.request('PUT', '/groups/$groupId/assignments', body:{
+      'members': desired.map((member)=>member.toJson()).toList(),
+    }));
+  }
+  @override void saveAssignments(String groupId,List<GroupMember> desired) {
+    _background(() => api.request('PUT', '/groups/$groupId/assignments', body:{
+      'members': desired.map((member)=>member.toJson()).toList(),
+    }));
+  }
+  @override void postMessage(String groupId,String text) =>
+      _background(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
+  @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
+      {Map<String,double>? hours, PermitEvidence? permit}) async {
+    if (permit==null || !permit.isValid) {
+      throw StateError('A verified Work Permit is required.');
+    }
+    final members = status.entries.map((entry) => {
+      'personId': entry.key,
+      'present': entry.value,
+      'hours': entry.value ? (hours?[entry.key] ?? 8.0) : 0.0
+    }).toList();
+    await _submit(() => api.multipart('/attendance/publish', {
+      'groupId':groupId,'workDate':dayKey(date),
+      'confirmedCode':permit.code,'linesJson':jsonEncode(members)
+    },fileField:'permit',filePath:permit.imagePath));
+  }
+  @override void sendComplaint(String groupId,String text) =>
+      _background(() => api.request('POST','/groups/$groupId/complaints',body:{'text':text}));
+  Future<String> registerWorkerRemote({required String name,required String username,
+      required double hourlyRate,required String password}) async {
+    return _submit(() async {
+      final result = Map<String,dynamic>.from(await api.request('POST','/workers',
+          body:{'name':name,'username':username,
+            'hourlyRate':hourlyRate,'password':password}) as Map);
+      return result['id'] as String;
+    });
+  }
+  @override String registerWorker({required String name,required String username,
+      required double hourlyRate}) {
+    throw StateError('Provide an initial password using registerWorkerRemote().');
+  }
+  @override void setWorkerRate(String id,{required String name,
+      required String username,required double rate}) =>
+      _background(() => api.request('POST','/workers',
+          body:{'id':id,'name':name,'username':username,'hourlyRate':rate}));
+  @override void setOvertimeMultiplier(double value) =>
+      _background(() => api.request('POST','/settings/overtime',body:{'multiplier':value}));
+  @override void createWorkNotice({required String company,required String location,
+      required DateTime date,required String reportingTime,
+      required List<String> memberIds,String instructions=''}) =>
+      _background(() => api.request('POST','/notices',body:{
+        'company':company,'location':location,'date':dayKey(date),
+        'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
+      }));
+  @override void setComplaintStatus(String groupId,String id,String status) =>
+      _background(() => api.request('POST',
+        '/groups/$groupId/complaints/$id/status',body:{'status':status}));
+  @override Future<void> approveAttendance(String reportId) async {
+    await _submit(() => api.request('POST','/attendance/$reportId/approve'));
+  }
+  Future<void> sendMessageRemote(String groupId,String text) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
+  }
+  Future<void> sendComplaintRemote(String groupId,String text) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/complaints',body:{'text':text}));
+  }
+  Future<void> setComplaintStatusRemote(String groupId,String id,String status) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/complaints/$id/status',
+        body:{'status':status}));
+  }
+  Future<void> saveWorkerRemote(String id, {required String name,
+      required String username, required double rate}) async {
+    await _submit(() => api.request('POST', '/workers',
+        body:{'id':id,'name':name,'username':username,'hourlyRate':rate}));
+  }
+  Future<void> createWorkNoticeRemote({required String company, required String location,
+      required DateTime date, required String reportingTime,
+      required List<String> memberIds, String instructions=''}) async {
+    await _submit(() => api.request('POST','/notices',body:{
+      'company':company,'location':location,'date':dayKey(date),
+      'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
+    }));
+  }
+  Future<void> archiveGroupRemote(String groupId) async {
+    await _submit(() => api.request('POST','/groups/$groupId/archive'));
+  }
+
+}

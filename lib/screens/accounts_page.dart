@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/payroll.dart';
 import '../core/payroll_pdf.dart';
 import '../core/cytech_theme.dart';
@@ -359,17 +360,18 @@ class WorkerWageEditor extends StatefulWidget{
   @override State<WorkerWageEditor> createState()=>_WorkerWageEditorState();
 }
 class _WorkerWageEditorState extends State<WorkerWageEditor>{
-  late final TextEditingController name,username,rate;
+  late final TextEditingController name,username,rate,initialPassword;
   @override void initState(){
     super.initState();
     final existing=widget.workerId==null?null:widget.store.person(widget.workerId!);
     name=TextEditingController(text:existing?.name??'');
     username=TextEditingController(text:existing?.username??'');
     rate=TextEditingController(text:existing?.hourlyRate?.toStringAsFixed(2)??'');
+    initialPassword=TextEditingController();
     rate.addListener(refresh);
   }
   void refresh(){if(mounted)setState((){});}
-  @override void dispose(){rate.removeListener(refresh);name.dispose();username.dispose();rate.dispose();super.dispose();}
+  @override void dispose(){rate.removeListener(refresh);name.dispose();username.dispose();rate.dispose();initialPassword.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final s=widget.store;
     if(!s.isAdmin)return const Scaffold(body:Center(child:Text('Admin only')));
@@ -398,6 +400,12 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
         TextField(key:const Key('worker_hourly_rate'),controller:rate,
           keyboardType:const TextInputType.numberWithOptions(decimal:true),
           decoration:const InputDecoration(prefixText:'৳  ',hintText:'e.g. 300')),
+        if(!isEdit&&s is ProductionAppStore)...[
+          const FormLabel('Initial login password *'),
+          TextField(controller:initialPassword,obscureText:true,
+            decoration:const InputDecoration(prefixIcon:Icon(Icons.lock_outline),
+              hintText:'Minimum 8 characters')),
+        ],
         const SizedBox(height:17),
         CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('WAGE PREVIEW',style:TextStyle(color:cyOrange,
@@ -413,23 +421,34 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
             style:const TextStyle(color:Color(0xFFBFD1DC),fontSize:11)),
         ])),
         const SizedBox(height:12),
-        const InfoBanner('For now, worker accounts are local-only. '
+        if(s is! ProductionAppStore)const InfoBanner('For now, worker accounts are local-only. '
           'Production access control and payroll authorization will require a backend.'),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('save_worker_rate'),icon:const Icon(Icons.check_circle_outline_rounded),
           label:Text(isEdit?'SAVE WAGE RATE':'REGISTER WORKER'),
-          onPressed:(){
+          onPressed:()async{
             try{
               if(value==null)throw ArgumentError('Enter a valid hourly wage');
-              if(isEdit){
+              if(s is ProductionAppStore){
+                if(isEdit){
+                  await s.saveWorkerRemote(widget.workerId!,
+                    name:name.text,username:username.text,rate:value);
+                }else{
+                  if(initialPassword.text.length<8){
+                    throw ArgumentError('New worker needs a password of 8+ characters');
+                  }
+                  await s.registerWorkerRemote(name:name.text,
+                    username:username.text,hourlyRate:value,password:initialPassword.text);
+                }
+              }else if(isEdit){
                 s.setWorkerRate(widget.workerId!,name:name.text,username:username.text,rate:value);
               }else{
                 s.registerWorker(name:name.text,username:username.text,hourlyRate:value);
               }
-              Navigator.pop(context);
-            }catch(e){toast(context,e.toString().replaceFirst('Invalid argument(s): ',''));}
+              if(context.mounted)Navigator.pop(context);
+            }catch(e){if(context.mounted)toast(context,e.toString().replaceFirst('Invalid argument(s): ',''));}
           }))),
     ])));
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/daily_attendance_pdf.dart';
 import '../core/payroll.dart';
@@ -25,6 +26,10 @@ class _DailyAttendancePrintPageState extends State<DailyAttendancePrintPage>{
     if(busy||!widget.store.isAdmin||!widget.store.signedIn)return;
     setState(()=>busy=true);
     try{
+      if(includePermits&&widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).ensurePermits(
+          DailyAttendancePdf.records(widget.store,date,groupId:group));
+      }
       final bytes=await DailyAttendancePdf.build(widget.store,date,groupId:group,includePermits:includePermits);
       if(!mounted||!widget.store.isAdmin||!widget.store.signedIn)return;
       final name=DailyAttendancePdf.filename(date);

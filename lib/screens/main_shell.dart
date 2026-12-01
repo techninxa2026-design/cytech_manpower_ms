@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import 'management_pages.dart';
 import 'group_room.dart';
@@ -30,6 +31,20 @@ class _MainShellState extends State<MainShell>{
     return Scaffold(
       extendBody:true,
       body:SafeArea(child:Column(children:[
+        if(store is ProductionAppStore && store.storageError?.isNotEmpty==true)
+          Container(color:const Color(0xFFFFF1D9),
+            padding:const EdgeInsets.symmetric(horizontal:13,vertical:5),
+            child:Row(children:[
+              const Icon(Icons.wifi_off_rounded,color:Color(0xFF9D6016),size:18),
+              const SizedBox(width:9),
+              Expanded(child:Text(store.storageError!,maxLines:2,
+                overflow:TextOverflow.ellipsis,style:const TextStyle(
+                  color:Color(0xFF75450C),fontSize:11,fontWeight:FontWeight.w700))),
+              IconButton(tooltip:'Retry server sync',onPressed:()async{
+                try{await (store as ProductionAppStore).refresh();}
+                catch(e){if(context.mounted)toast(context,'Sync failed: $e');}
+              },icon:const Icon(Icons.refresh_rounded,color:Color(0xFF9D6016))),
+            ])),
         if(activeTab!=0)Container(color:cyCanvas,padding:const EdgeInsets.fromLTRB(19,17,19,11),
           child:Row(children:[
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -405,11 +420,11 @@ class _MainShellState extends State<MainShell>{
       ])),
       const BrandMark(size:28),
     ])),
-    const SectionTitle('Demo persona switcher'),
-    const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
+    if(store is! ProductionAppStore)const SectionTitle('Demo persona switcher'),
+    if(store is! ProductionAppStore)const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
       'Engineer and Member screens. This is not a production security feature.'),
-    const SizedBox(height:12),
-    for(final entry in [
+    if(store is! ProductionAppStore)const SizedBox(height:12),
+    if(store is! ProductionAppStore)for(final entry in [
       ('admin','Workspace Admin'),('ayesha','Supervisor · Site Alpha'),
       ('fahim','Engineer · Site Alpha'),('rafi','General Member'),
       ('nabila','Supervisor · Project Delta'),
@@ -430,20 +445,24 @@ class _MainShellState extends State<MainShell>{
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
-        title:const Text('Registered demo users',style:TextStyle(fontWeight:FontWeight.w800)),
+        title:Text(store is ProductionAppStore?'Registered workers':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
         trailing:Text(store.people.length.toString())),
       const Divider(),
-      const ListTile(contentPadding:EdgeInsets.zero,
-        leading:Icon(Icons.storage_outlined,color:cyOrange),
-        title:Text('Local-only data storage',style:TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:Text('This phone only. No cloud synchronization.')),
+      ListTile(contentPadding:EdgeInsets.zero,
+        leading:const Icon(Icons.storage_outlined,color:cyOrange),
+        title:Text(store is ProductionAppStore?'Cytech cloud workspace':'Local-only data storage',style:const TextStyle(fontWeight:FontWeight.w800)),
+        subtitle:Text(store is ProductionAppStore?'SQL Server · cytechbd.com · secure HTTPS':'This phone only. No cloud synchronization.')),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.logout_rounded,color:cyOrange),
         title:const Text('Sign out',style:TextStyle(fontWeight:FontWeight.w800)),
         onTap:(){
           Navigator.of(context).popUntil((route)=>route.isFirst);
-          store.signOut();
+          if(store is ProductionAppStore){
+            (store as ProductionAppStore).logout().catchError((Object e){
+              if(context.mounted)toast(context,'Logout failed: $e');
+            });
+          }else{store.signOut();}
         }),
     ])),
   ]);

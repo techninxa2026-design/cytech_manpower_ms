@@ -44,7 +44,7 @@ class PayrollEngine {
   const PayrollEngine._();
   static MonthlyPayroll month(AppStore store,DateTime date,{String? groupId}){
     final rows=<String,WorkerPayroll>{
-      for(final p in store.people.where((p)=>!p.isAdmin))p.id:WorkerPayroll(p)
+      for(final p in store.people.where((p)=>store.includeAdminWorkersInPayroll||!p.isAdmin))p.id:WorkerPayroll(p)
     };
     final monthPrefix=dayKey(DateTime(date.year,date.month)).substring(0,7);
     final reports=[...store.attendance]..sort((a,b){
@@ -55,6 +55,7 @@ class PayrollEngine {
     // A worker on two different groups on the same day has two distinct assignments.
     final uniqueDates=<String>{};
     for(final report in reports){
+      if(report.isSuperseded==true)continue; // SQL is authoritative for corrections.
       if(!report.date.startsWith(monthPrefix))continue;
       if(groupId!=null&&report.groupId!=groupId)continue;
       if(!uniqueDates.add(report.groupId+'|'+report.date))continue;
