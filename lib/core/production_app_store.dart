@@ -252,6 +252,8 @@ class ProductionAppStore extends AppStore {
       'id': id, 'name': name, 'description': description, 'memberIds': members
     }));
   }
+  Future<void> deleteTeamRemote(String id) async =>
+      _submit(() => api.request('DELETE', '/teams/$id'));
   @override void deleteTeam(String id) =>
       _background(() => api.request('DELETE', '/teams/$id'));
 
