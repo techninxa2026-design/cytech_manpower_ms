@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_store.dart';
+import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 
 class WorkNoticeCenter extends StatefulWidget{
@@ -252,12 +253,17 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
           SizedBox(width:double.infinity,child:FilledButton.icon(
             key:const Key('publish_work_notice'),icon:const Icon(Icons.campaign_rounded),
             label:const Text('PUBLISH WORK NOTICE'),
-            onPressed:(){
+            onPressed:()async{
               try{
-                store.createWorkNotice(company:company.text,location:location.text,date:date,
-                  reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
-                Navigator.pop(context);
-              }catch(e){toast(context,e.toString().replaceFirst('Invalid argument(s): ',''));}
+                if(store is ProductionAppStore){
+                  await store.createWorkNoticeRemote(company:company.text,location:location.text,date:date,
+                    reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
+                }else{
+                  store.createWorkNotice(company:company.text,location:location.text,date:date,
+                    reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
+                }
+                if(context.mounted)Navigator.pop(context);
+              }catch(e){if(context.mounted)toast(context,e.toString().replaceFirst('Invalid argument(s): ',''));}
             })),
         ]))
     ])));
