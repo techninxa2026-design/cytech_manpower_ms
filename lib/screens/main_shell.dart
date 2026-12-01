@@ -31,6 +31,20 @@ class _MainShellState extends State<MainShell>{
     return Scaffold(
       extendBody:true,
       body:SafeArea(child:Column(children:[
+        if(store is ProductionAppStore && store.storageError?.isNotEmpty==true)
+          Container(color:const Color(0xFFFFF1D9),
+            padding:const EdgeInsets.symmetric(horizontal:13,vertical:5),
+            child:Row(children:[
+              const Icon(Icons.wifi_off_rounded,color:Color(0xFF9D6016),size:18),
+              const SizedBox(width:9),
+              Expanded(child:Text(store.storageError!,maxLines:2,
+                overflow:TextOverflow.ellipsis,style:const TextStyle(
+                  color:Color(0xFF75450C),fontSize:11,fontWeight:FontWeight.w700))),
+              IconButton(tooltip:'Retry server sync',onPressed:()async{
+                try{await (store as ProductionAppStore).refresh();}
+                catch(e){if(context.mounted)toast(context,'Sync failed: $e');}
+              },icon:const Icon(Icons.refresh_rounded,color:Color(0xFF9D6016))),
+            ])),
         if(activeTab!=0)Container(color:cyCanvas,padding:const EdgeInsets.fromLTRB(19,17,19,11),
           child:Row(children:[
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
