@@ -44,7 +44,7 @@ class PayrollEngine {
   const PayrollEngine._();
   static MonthlyPayroll month(AppStore store,DateTime date,{String? groupId}){
     final rows=<String,WorkerPayroll>{
-      for(final p in store.people.where((p)=>!p.isAdmin))p.id:WorkerPayroll(p)
+      for(final p in store.people.where((p)=>store.includeAdminWorkersInPayroll||!p.isAdmin))p.id:WorkerPayroll(p)
     };
     final monthPrefix=dayKey(DateTime(date.year,date.month)).substring(0,7);
     final reports=[...store.attendance]..sort((a,b){
