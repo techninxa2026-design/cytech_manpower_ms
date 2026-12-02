@@ -48,7 +48,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  Future<void> authenticate({
+  Future<String?> authenticate({
     required String username,
     required String password,
     String? name,
@@ -62,12 +62,17 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       if (!const ['member','supervisor','engineer'].contains(requestedRole)) {
         throw ArgumentError('Select a valid workforce role.');
       }
-      await api.request('POST', '/auth/register', body: {
+      final registration = Map<String, dynamic>.from(
+          await api.request('POST', '/auth/register', body: {
         'name': name.trim(),
         'username': username.trim(),
         'password': password,
         'role': requestedRole
-      });
+      }) as Map);
+      final message = registration['message']?.toString().trim();
+      return message == null || message.isEmpty
+          ? 'Account request sent. An administrator must assign you to a team and group before you can access workspaces.'
+          : message;
     }
     final result = Map<String, dynamic>.from(
         await api.request('POST', '/auth/login', body: {
