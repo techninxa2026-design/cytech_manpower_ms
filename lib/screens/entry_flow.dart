@@ -78,7 +78,7 @@ class _EntryFlowState extends State<EntryFlow>{
               decoration:BoxDecoration(shape:BoxShape.circle,
                 gradient:RadialGradient(colors:[cyOrange.withValues(alpha:.78),cyOrange.withValues(alpha:.09)])))),
             Transform.rotate(angle:-.10,child:Container(
-               width:251,height:145,
+               width:251,height:bounds.maxHeight<700?162:145,
                padding:const EdgeInsets.all(17),
               decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(23),
                 boxShadow:const [BoxShadow(color:Color(0x45000000),blurRadius:28,offset:Offset(0,16))]),
@@ -96,18 +96,22 @@ class _EntryFlowState extends State<EntryFlow>{
                 const SizedBox(height:10),
                 Row(children:[
                   if(widget.store is ProductionAppStore)...[
-                    const Icon(Icons.shield_outlined,color:cyOrange,size:28),
-                    const SizedBox(width:8),
-                    const Text('Secure account access',style:TextStyle(
-                      color:cyNavy,fontWeight:FontWeight.w700,fontSize:11)),
+                    const Icon(Icons.shield_outlined,color:cyOrange,size:24),
+                    const SizedBox(width:7),
+                    const Expanded(child:Text('Secure access',maxLines:1,
+                      overflow:TextOverflow.ellipsis,style:TextStyle(
+                        color:cyNavy,fontWeight:FontWeight.w700,fontSize:11))),
                   ]else...[
-                    for(final id in ['ayesha','fahim','nabila'])
-                      Padding(padding:const EdgeInsets.only(right:5),
-                        child:PersonAvatar(widget.store.person(id),size:30)),
-                  ],
-                  const Spacer(),
-                  const Text('SECURE ACCESS',style:TextStyle(
-                    color:cyOrange,fontSize:11,fontWeight:FontWeight.w900))
+                    Expanded(child:Row(children:[
+                      for(final id in ['ayesha','fahim','nabila'])
+                        Padding(padding:const EdgeInsets.only(right:3),
+                          child:PersonAvatar(widget.store.person(id),size:24)),
+                    ])),
+                    const SizedBox(width:5),
+                    const Flexible(child:Text('SECURE ACCESS',maxLines:1,
+                      overflow:TextOverflow.ellipsis,style:TextStyle(
+                        color:cyOrange,fontSize:10,fontWeight:FontWeight.w900)))
+                  ]
                 ])
               ]))),
             Positioned(bottom:0,right:0,child:Transform.rotate(angle:.09,child:Container(

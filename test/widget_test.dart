@@ -290,13 +290,13 @@ void main(){
     await tester.tap(find.text('I ALREADY HAVE AN ACCOUNT'));
     await tester.pumpAndSettle();
     final field=find.byKey(const Key('auth_password'));
-    expect(tester.widget<TextField>(field).obscureText,isTrue);
+    expect(tester.widget<TextFormField>(field).obscureText,isTrue);
     await tester.tap(find.byKey(const Key('toggle_password_visibility')));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).obscureText,isFalse);
+    expect(tester.widget<TextFormField>(field).obscureText,isFalse);
     await tester.tap(find.byKey(const Key('toggle_password_visibility')));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(field).obscureText,isTrue);
+    expect(tester.widget<TextFormField>(field).obscureText,isTrue);
   });
 
   testWidgets('compact Android dock always exposes Admin sections',(tester)async{
