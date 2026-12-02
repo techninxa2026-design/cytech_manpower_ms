@@ -521,8 +521,8 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       'password':password?.isEmpty==true?null:password
     }));
   }
-  /// Revokes the user's access on the same SQL backend used by the web portal.
-  /// Server preserves attendance/payroll/permit history.
+  /// Permanently deletes the account and its access links on the same SQL
+  /// backend used by the web portal. Historical records remain available.
   Future<void> deleteUserRemote(String id) async {
     if(!isAdmin)throw StateError('Administrator access required.');
     if(id==currentUserId)throw StateError('You cannot delete your own account.');
