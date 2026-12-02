@@ -154,7 +154,7 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
           ),
           const SizedBox(width: 13),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('UPDATES FROM CYTECH', style: TextStyle(
+            const Text('ROLE-BASED SYSTEM ACTIVITY', style: TextStyle(
               color: Color(0xFFFF9B71), fontSize: 9, letterSpacing: 1.4,
               fontWeight: FontWeight.w900,
             )),
@@ -240,7 +240,7 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
           Text('No notifications here', style: TextStyle(
             color: cyNavy, fontWeight: FontWeight.w900, fontSize: 15)),
           SizedBox(height: 5),
-          Text('System updates sent to your account will appear here.',
+          Text('Account approvals, assignments, work notices, attendance, issues and role-relevant operations updates will appear here.',
             textAlign: TextAlign.center,
             style: TextStyle(color: cyMuted, fontSize: 12, height: 1.5)),
         ]),
