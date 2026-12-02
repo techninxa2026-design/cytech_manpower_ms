@@ -86,7 +86,7 @@ class DailyAttendancePdf {
       margin:const pw.EdgeInsets.all(34),maxPages:1000,
       header:(_)=>header('DAILY ATTENDANCE REGISTER'),
       footer:(c)=>pw.Row(mainAxisAlignment:pw.MainAxisAlignment.spaceBetween,children:[
-        pw.Text('Local attendance record | Current reports only',style:small),
+        pw.Text('Cytech Manpower | Current reports only',style:small),
         pw.Text('Page '+c.pageNumber.toString(),style:small),
       ]),
       build:(_)=>[

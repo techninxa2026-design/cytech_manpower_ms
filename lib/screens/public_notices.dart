@@ -78,11 +78,12 @@ class _WorkNoticeCenterState extends State<WorkNoticeCenter>{
           Row(children:[
             const Icon(Icons.access_time_filled_rounded,color:cyOrange,size:15),
             const SizedBox(width:6),
-            Text('Report at '+n.reportingTime,style:const TextStyle(
-              fontSize:12,color:cyNavy,fontWeight:FontWeight.w900)),
-            const Spacer(),
-            Text(n.memberIds.length.toString()+' assigned',style:const TextStyle(
-              color:cyMuted,fontSize:10,fontWeight:FontWeight.w800))
+            Expanded(child:Text('Report at '+n.reportingTime,maxLines:1,
+              overflow:TextOverflow.ellipsis,style:const TextStyle(
+                fontSize:12,color:cyNavy,fontWeight:FontWeight.w900))),
+            const SizedBox(width:7),
+            Text(n.memberIds.length.toString()+' workers',maxLines:1,
+              style:const TextStyle(color:cyMuted,fontSize:10,fontWeight:FontWeight.w800))
           ]),
           if(n.memberIds.contains(store.currentUserId))...[
             const Divider(height:23),
@@ -96,8 +97,6 @@ class _WorkNoticeCenterState extends State<WorkNoticeCenter>{
             AvatarStack(ids:n.memberIds,store:store),
           ],
         ]))),
-      const InfoBanner('Offline preview: Public Notices are stored only on this phone. '
-        'Other phones will not receive them until a backend is connected.'),
     ]);
   }
   void _details(BuildContext context,WorkNotice notice){

@@ -129,7 +129,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           child:_record(rows[i],latest[rows[i].groupId+'|'+rows[i].date]==rows[i].id)),
       ],
       const SizedBox(height:12),
-      const InfoBanner('Records remain on this device. Prior reports without a photo are marked legacy. Superseded reports are retained for review; only the latest group/date counts in payroll.'),
+      const InfoBanner('Older reports without a permit photo are marked legacy. Superseded reports remain available for review; only the latest report for each group and date counts toward payroll.'),
     ]);
   }
   void _printDay(String? value)=>Navigator.push(context,MaterialPageRoute(
