@@ -44,7 +44,7 @@ git remote -v
 .\run-manpower-windows.ps1 -Action Build
 ```
 
-The script verifies the repository identity, runs `flutter pub get`, Flutter analysis, widget tests, and builds a test APK using the real CytechBD API. Build output: `build\app\outputs\flutter-apk\app-debug.apk`.
+The script verifies the repository identity, runs `flutter pub get`, Flutter analysis, and widget tests. `-Action Build` creates a debug APK for testing at `build\app\outputs\flutter-apk\app-debug.apk`. For the signed production AAB and APK, configure the company's existing upload key as described below and run `.\run-manpower-windows.ps1 -Action Release`.
 
 For a USB-connected, unlocked Android phone, run `flutter devices` to find its device ID, then:
 
@@ -65,7 +65,7 @@ flutter test
 flutter build apk --debug
 ```
 
-Default API URL is `https://cytechbd.com/api/v1/manpower`; a trusted test environment can be selected via `--dart-define=CYTECH_MANPOWER_API_BASE=https://staging.example/api/v1/manpower`. A physical Android phone must have internet access and trust the server's HTTPS certificate. Do not disable TLS certificate validation.
+The production API URL is fixed in app source as `https://cytechbd.com/api/v1/manpower`; builds cannot redirect the production app to a different API with a `--dart-define`. A physical Android phone must have internet access and trust the server's HTTPS certificate. Do not disable TLS certificate validation.
 
 The debug APK in GitHub Actions is for testing only. A signed production APK/AAB requires the company's own signing keys and real-device testing. Do not commit keystores, passwords or tokens.
 

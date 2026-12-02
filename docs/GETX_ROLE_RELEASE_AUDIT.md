@@ -29,7 +29,7 @@ flutter doctor -v
 flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --debug --dart-define=CYTECH_MANPOWER_API_BASE=https://cytechbd.com/api/v1/manpower
+flutter build apk --debug
 ```
 
 CI executes these checks on pull requests; the debug APK is for QA, **not** Play distribution.
@@ -37,7 +37,7 @@ CI executes these checks on pull requests; the debug APK is for QA, **not** Play
 ## Signed Google Play bundle
 
 - Application ID: `com.techninxa.cytech_mms` (keep unchanged unless product identity is intentionally migrated).
-- Version: `1.4.0+6`. Check Play Console's highest version code and increase the build number if necessary.
+- Version: `1.4.1+7`. Check Play Console's highest version code; if it is 7 or higher, increase the build number before publishing.
 - Minimum Android SDK: 24; compile/target SDK: 36 or newer as required by Google Play in late 2026.
 - **Never upload a debug-signed APK/AAB.** The release Gradle task requires `android/key.properties` and a private signing keystore. Files are gitignored.
 
@@ -51,7 +51,8 @@ Copy-Item android\key.properties.example android\key.properties
 # Edit android\key.properties locally; never commit its passwords.
 flutter pub get
 flutter test
-flutter build appbundle --release --dart-define=CYTECH_MANPOWER_API_BASE=https://cytechbd.com/api/v1/manpower
+flutter build appbundle --release
+flutter build apk --release
 ```
 
 The example `storeFile=../keystores/cytech-upload.jks` resolves from `android/app`.
