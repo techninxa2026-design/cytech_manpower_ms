@@ -14,16 +14,14 @@ class _EntryFlowState extends State<EntryFlow>{
   String requestedRole='member';
   final username=TextEditingController();
   final password=TextEditingController();
-  final confirmation=TextEditingController();
   final fullName=TextEditingController();
   final authFormKey=GlobalKey<FormState>();
   bool submitting=false;
   bool showPassword=false;
-  bool showConfirmation=false;
   static final _handlePattern=RegExp(r'^[a-z0-9_.-]{3,60}$');
   static final _emailPattern=RegExp(
     r'^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$');
-  @override void dispose(){username.dispose();password.dispose();confirmation.dispose();fullName.dispose();super.dispose();}
+  @override void dispose(){username.dispose();password.dispose();fullName.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     return switch(step){
       'login'=>_auth(false),
@@ -58,7 +56,6 @@ class _EntryFlowState extends State<EntryFlow>{
           name:fullName.text,requestedRole:requestedRole,registering:register);
         if(register && mounted){
           password.clear();
-          confirmation.clear();
           setState(()=>step='login');
           toast(context,message??'Account request sent. You can sign in after an administrator assigns your access.');
         }
@@ -234,8 +231,8 @@ class _EntryFlowState extends State<EntryFlow>{
                 obscureText:!showPassword,autocorrect:false,enableSuggestions:false,
                 maxLength:register?128:null,
                 autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],
-                textInputAction:register?TextInputAction.next:TextInputAction.done,
-                onFieldSubmitted:register?null:(_)=>_submitAuth(false),
+                textInputAction:TextInputAction.done,
+                onFieldSubmitted:(_)=>_submitAuth(register),
                 validator:widget.store is ProductionAppStore
                   ?(value)=>_passwordError(value,registering:register):null,
                 decoration:InputDecoration(prefixIcon:const Icon(Icons.lock_outline_rounded),
@@ -246,26 +243,6 @@ class _EntryFlowState extends State<EntryFlow>{
                     tooltip:showPassword?'Hide password':'Show password',
                     onPressed:()=>setState(()=>showPassword=!showPassword),
                     icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
-              if(register)...[
-                const FormLabel('Confirm password'),
-                TextFormField(controller:confirmation,obscureText:!showConfirmation,
-                  autocorrect:false,enableSuggestions:false,maxLength:128,
-                  autofillHints:const [AutofillHints.newPassword],
-                  textInputAction:TextInputAction.done,
-                  onFieldSubmitted:(_)=>_submitAuth(true),
-                  validator:widget.store is ProductionAppStore ? (value){
-                    if(value==null||value.isEmpty)return 'Confirm your password.';
-                    if(value!=password.text)return 'Passwords do not match.';
-                    return null;
-                  } : null,
-                  decoration:InputDecoration(prefixIcon:const Icon(Icons.verified_user_outlined),
-                    hintText:'Repeat password',counterText:'',
-                    suffixIcon:IconButton(
-                      key:const Key('toggle_confirmation_visibility'),
-                      tooltip:showConfirmation?'Hide confirmation':'Show confirmation',
-                      onPressed:()=>setState(()=>showConfirmation=!showConfirmation),
-                      icon:Icon(showConfirmation?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
-              ],
               SizedBox(height:compact?16:26),
               SizedBox(width:double.infinity,child:FilledButton(
                 key:Key(register?'register_continue':'login_continue'),
