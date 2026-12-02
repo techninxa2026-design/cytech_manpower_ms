@@ -42,12 +42,20 @@ class ManpowerApi {
 
   Future<dynamic> multipart(String path, Map<String, String> fields,
       {required String fileField, required String filePath}) async {
-    final file = File(filePath);
-    if (!await file.exists()) {
-      throw ManpowerApiException(0, 'Work Permit photo is not available.');
+    return multipartRequest('POST', path, fields,
+        files: {fileField: filePath});
+  }
+
+  /// Sends authenticated multipart form data for admin inventory CRUD.
+  /// The API validates image content again on the server; the client performs
+  /// the same signature and size checks to give immediate, clear feedback.
+  Future<dynamic> multipartRequest(String method, String path,
+      Map<String, String> fields, {required Map<String, String> files}) async {
+    if (files.isEmpty && fields.isEmpty) {
+      throw ArgumentError('Multipart requests must contain a field or a file.');
     }
     final boundary = 'cytech-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1000000)}';
-    final req = await _client.postUrl(Uri.parse('$baseUrl$path'))
+    final req = await _client.openUrl(method.toUpperCase(), Uri.parse('$baseUrl$path'))
         .timeout(const Duration(seconds: 25));
     req.headers.set(HttpHeaders.acceptHeader, 'application/json');
     req.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
@@ -58,20 +66,40 @@ class ManpowerApi {
           'Content-Disposition: form-data; name="${item.key}"\r\n\r\n'
           '${item.value}\r\n'));
     }
-    final header = await file.openRead(0, 12)
-        .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
-    final isPng = header.length >= 8 &&
-        header[0] == 137 && header[1] == 80 && header[2] == 78 && header[3] == 71;
-    final isWebp = header.length >= 12 &&
-        String.fromCharCodes(header.sublist(0, 4)) == 'RIFF' &&
-        String.fromCharCodes(header.sublist(8, 12)) == 'WEBP';
-    final mime = isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
-    final ext = isPng ? '.png' : isWebp ? '.webp' : '.jpg';
-    req.add(utf8.encode('--$boundary\r\n'
-        'Content-Disposition: form-data; name="$fileField"; filename="upload$ext"\r\n'
-        'Content-Type: $mime\r\n\r\n'));
-    await req.addStream(file.openRead());
-    req.add(utf8.encode('\r\n--$boundary--\r\n'));
+    final fileEntries = files.entries.toList();
+    for (var fileNumber = 0; fileNumber < fileEntries.length; fileNumber++) {
+      final entry = fileEntries[fileNumber];
+      final file = File(entry.value);
+      if (!await file.exists()) {
+        throw ManpowerApiException(0, 'Selected image is no longer available. Choose it again.');
+      }
+      if (await file.length() > 5 * 1024 * 1024) {
+        throw ManpowerApiException(0, 'Images must be 5 MB or smaller.');
+      }
+      final header = await file.openRead(0, 12)
+          .fold<List<int>>(<int>[], (a, b) => a..addAll(b));
+      final isJpeg = header.length >= 3 &&
+          header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff;
+      final isPng = header.length >= 8 &&
+          header[0] == 137 && header[1] == 80 && header[2] == 78 && header[3] == 71 &&
+          header[4] == 13 && header[5] == 10 && header[6] == 26 && header[7] == 10;
+      final isWebp = header.length == 12 &&
+          String.fromCharCodes(header.sublist(0, 4)) == 'RIFF' &&
+          String.fromCharCodes(header.sublist(8, 12)) == 'WEBP';
+      if (!isJpeg && !isPng && !isWebp) {
+        throw ManpowerApiException(0, 'Choose a valid JPG, PNG or WEBP image.');
+      }
+      final mime = isJpeg ? 'image/jpeg' : isPng ? 'image/png' : 'image/webp';
+      final ext = isJpeg ? '.jpg' : isPng ? '.png' : '.webp';
+      req.add(utf8.encode('--$boundary\r\n'
+          'Content-Disposition: form-data; name="${entry.key}"; filename="image$fileNumber$ext"\r\n'
+          'Content-Type: $mime\r\n\r\n'));
+      await req.addStream(file.openRead());
+      if (fileNumber < fileEntries.length - 1) req.add(utf8.encode('\r\n'));
+    }
+    req.add(utf8.encode(files.isEmpty
+        ? '--$boundary--\r\n'
+        : '\r\n--$boundary--\r\n'));
     return _readResponse(req);
   }
 

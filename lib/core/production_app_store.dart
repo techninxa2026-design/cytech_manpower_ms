@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app_store.dart';
+import 'inventory_models.dart';
 import 'manpower_api.dart';
 import 'permit_evidence.dart';
 
@@ -463,5 +464,205 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   Future<void> archiveGroupRemote(String groupId) async {
     await _submit(() => api.request('POST','/groups/$groupId/archive'));
   }
+
+  void _requireInventoryAdmin() {
+    if (!signedIn || api.token == null) {
+      throw StateError('Sign in to manage inventory.');
+    }
+    if (!isAdmin) throw StateError('Administrator access required.');
+  }
+
+  Future<T> _inventoryCall<T>(Future<T> Function() action) async {
+    _requireInventoryAdmin();
+    try {
+      return await action();
+    } on ManpowerApiException catch (error) {
+      if (error.status == 401) await _clearSession();
+      rethrow;
+    }
+  }
+
+  Future<List<InventoryItem>> loadInventoryItems({
+    bool includeArchived = false,
+    String query = '',
+  }) => _inventoryCall(() async {
+        final path = StringBuffer(
+            '/inventory/items?includeArchived=$includeArchived');
+        if (query.trim().isNotEmpty) {
+          path.write('&q=${Uri.encodeQueryComponent(query.trim())}');
+        }
+        final result = Map<String, dynamic>.from(
+            await api.request('GET', path.toString()) as Map);
+        return (result['items'] as List? ?? [])
+            .map((entry) => InventoryItem.fromJson(
+                Map<String, dynamic>.from(entry as Map)))
+            .toList();
+      });
+
+  Future<InventoryItem> loadInventoryItem(String id) => _inventoryCall(
+      () async => InventoryItem.fromJson(Map<String, dynamic>.from(
+          await api.request('GET', '/inventory/items/$id') as Map)));
+
+  Future<List<InventoryMovement>> loadInventoryMovements({
+    String? itemId,
+    int take = 100,
+  }) => _inventoryCall(() async {
+        final path = StringBuffer('/inventory/movements?take=${take.clamp(1, 500)}');
+        if (itemId != null) path.write('&itemId=${Uri.encodeQueryComponent(itemId)}');
+        final result = Map<String, dynamic>.from(
+            await api.request('GET', path.toString()) as Map);
+        return (result['movements'] as List? ?? [])
+            .map((entry) => InventoryMovement.fromJson(
+                Map<String, dynamic>.from(entry as Map)))
+            .toList();
+      });
+
+  Future<List<InventoryIssue>> loadOpenInventoryIssues({int take = 100}) =>
+      _inventoryCall(() async {
+        final result = Map<String, dynamic>.from(await api.request(
+            'GET', '/inventory/issues/open?take=${take.clamp(1, 500)}') as Map);
+        return (result['issues'] as List? ?? [])
+            .map((entry) => InventoryIssue.fromJson(
+                Map<String, dynamic>.from(entry as Map)))
+            .toList();
+      });
+
+  Future<InventoryItem> createInventoryItem({
+    required String name,
+    required String shopName,
+    required String shopAddress,
+    required int initialQuantity,
+    required String photoPath,
+    String? businessCardPath,
+  }) => _inventoryCall(() async {
+        final files = <String, String>{'photo': photoPath};
+        if (businessCardPath != null) files['businessCard'] = businessCardPath;
+        final result = Map<String, dynamic>.from(await api.multipartRequest(
+          'POST',
+          '/inventory/items',
+          {
+            'name': name.trim(),
+            'shopName': shopName.trim(),
+            'shopAddress': shopAddress.trim(),
+            'initialQuantity': initialQuantity.toString(),
+          },
+          files: files,
+        ) as Map);
+        return InventoryItem.fromJson(result);
+      });
+
+  Future<InventoryItem> updateInventoryItem({
+    required InventoryItem item,
+    required String rowVersion,
+    required String name,
+    required String shopName,
+    required String shopAddress,
+    String? photoPath,
+    String? businessCardPath,
+    bool removeBusinessCard = false,
+  }) => _inventoryCall(() async {
+        final files = <String, String>{};
+        if (photoPath != null) files['photo'] = photoPath;
+        if (businessCardPath != null) files['businessCard'] = businessCardPath;
+        final result = Map<String, dynamic>.from(await api.multipartRequest(
+          'PUT',
+          '/inventory/items/${item.id}',
+          {
+            'name': name.trim(),
+            'shopName': shopName.trim(),
+            'shopAddress': shopAddress.trim(),
+            'rowVersion': rowVersion,
+            'removeBusinessCard': removeBusinessCard.toString(),
+          },
+          files: files,
+        ) as Map);
+        return InventoryItem.fromJson(result);
+      });
+
+  Future<Map<String, dynamic>> deleteOrArchiveInventoryItem(String id) =>
+      _inventoryCall(() async => Map<String, dynamic>.from(await api.request(
+          'DELETE', '/inventory/items/$id') as Map));
+
+  Future<InventoryItem> restoreInventoryItem(String id) => _inventoryCall(
+      () async => InventoryItem.fromJson(Map<String, dynamic>.from(
+          await api.request('POST', '/inventory/items/$id/restore') as Map)));
+
+  Future<List<int>> loadInventoryPhoto(String itemId) => _inventoryCall(
+      () => api.bytes('/inventory/items/$itemId/photo'));
+
+  Future<List<int>> loadInventoryBusinessCard(String itemId) => _inventoryCall(
+      () => api.bytes('/inventory/items/$itemId/business-card'));
+
+  Future<InventoryStockResult> receiveInventoryStock({
+    required String itemId,
+    required int quantity,
+    required String requestId,
+    String? reason,
+  }) => _inventoryCall(() async => InventoryStockResult.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'POST',
+          '/inventory/items/$itemId/stock/receive',
+          body: {
+            'quantity': quantity,
+            'reason': reason?.trim(),
+            'requestId': requestId,
+          },
+        ) as Map),
+      ));
+
+  Future<InventoryStockResult> issueInventoryStock({
+    required String itemId,
+    required int quantity,
+    required String recipientName,
+    required String requestId,
+    String? reason,
+  }) => _inventoryCall(() async => InventoryStockResult.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'POST',
+          '/inventory/items/$itemId/stock/issues',
+          body: {
+            'quantity': quantity,
+            'recipientName': recipientName.trim(),
+            'reason': reason?.trim(),
+            'requestId': requestId,
+          },
+        ) as Map),
+      ));
+
+  Future<InventoryStockResult> correctInventoryIssue({
+    required String issueId,
+    required int targetQuantity,
+    required String reason,
+    required String requestId,
+  }) => _inventoryCall(() async => InventoryStockResult.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'POST',
+          '/inventory/issues/$issueId/correct',
+          body: {
+            'targetQuantity': targetQuantity,
+            'reason': reason.trim(),
+            'requestId': requestId,
+          },
+        ) as Map),
+      ));
+
+  Future<InventoryStockResult> settleInventoryIssue({
+    required String issueId,
+    required int usedQuantity,
+    required int returnedQuantity,
+    required String requestId,
+    String? reason,
+  }) => _inventoryCall(() async => InventoryStockResult.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'POST',
+          '/inventory/issues/$issueId/settle',
+          body: {
+            'usedQuantity': usedQuantity,
+            'returnedQuantity': returnedQuantity,
+            'reason': reason?.trim(),
+            'requestId': requestId,
+          },
+        ) as Map),
+      ));
 
 }

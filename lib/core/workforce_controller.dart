@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 
 import 'app_store.dart';
+import 'production_app_store.dart';
 
 /// GetX view-model for the production shell. All business operations stay in
 /// AppStore/ProductionAppStore; the server still authorizes each write.
@@ -51,7 +52,7 @@ class WorkforceController extends GetxController {
   }
 
   int get visibleTabs => store.isAdmin
-      ? 7
+      ? (store is ProductionAppStore ? 8 : 7)
       : store.hasEngineerRole ? 6 : 5;
 
   void goToTab(int index) {
