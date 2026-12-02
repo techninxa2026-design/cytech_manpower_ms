@@ -124,6 +124,24 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
                   _notificationCard(item),
                   const SizedBox(height: 10),
                 ],
+              if (widget.store is ProductionAppStore && widget.store.isAdmin) ...[
+                const SizedBox(height: 18),
+                Row(children: [
+                  Expanded(child: Text('Updates you sent',
+                    style: Theme.of(context).textTheme.titleLarge)),
+                  Text('${widget.store.sentNotifications.length}',
+                    style: const TextStyle(color: cyMuted,fontSize: 11,
+                      fontWeight: FontWeight.w800)),
+                ]),
+                const SizedBox(height: 9),
+                if (widget.store.sentNotifications.isEmpty)
+                  _emptySentState()
+                else
+                  for (final item in widget.store.sentNotifications) ...[
+                    _sentNotificationCard(item),
+                    const SizedBox(height: 10),
+                  ],
+              ],
             ],
           );
         },
@@ -244,6 +262,75 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
             textAlign: TextAlign.center,
             style: TextStyle(color: cyMuted, fontSize: 12, height: 1.5)),
         ]),
+      );
+
+  Widget _emptySentState() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E9EE)),
+        ),
+        child: const Column(children: [
+          Icon(Icons.campaign_outlined, color: cyMuted, size: 28),
+          SizedBox(height: 7),
+          Text('No announcements sent yet', style: TextStyle(color: cyNavy,
+            fontWeight: FontWeight.w900, fontSize: 13)),
+          SizedBox(height: 4),
+          Text('Announcements you send will show recipient and read totals here.',
+            textAlign: TextAlign.center, style: TextStyle(color: cyMuted,
+              fontSize: 11, height: 1.45)),
+        ]),
+      );
+
+  Widget _sentNotificationCard(SentSystemNotification item) {
+    final audience = item.audienceType == 'group'
+        ? item.groupName ?? 'One group'
+        : item.audienceType == 'people' ? 'Selected people' : 'Everyone';
+    final accent = item.priority == 'urgent'
+        ? const Color(0xFFCB3A2C)
+        : item.priority == 'important' ? const Color(0xFFB27415) : cyOrange;
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E9EE)),
+        boxShadow: const [BoxShadow(color: Color(0x0D071A2E),
+          blurRadius: 13, offset: Offset(0, 5))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 6, runSpacing: 5, children: [
+          _tag(item.category.toUpperCase(), const Color(0xFFEDF3F7),
+            const Color(0xFF536B7E)),
+          _tag(item.priority.toUpperCase(), accent.withValues(alpha: .11), accent),
+          _tag(audience, const Color(0xFFF2F4F6), const Color(0xFF536B7E)),
+        ]),
+        const SizedBox(height: 8),
+        Text(item.title, style: const TextStyle(color: cyNavy, fontSize: 14,
+          fontWeight: FontWeight.w900, height: 1.3)),
+        const SizedBox(height: 5),
+        Text(item.message, style: const TextStyle(color: Color(0xFF51697C),
+          fontSize: 12, height: 1.5)),
+        const SizedBox(height: 11),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          _deliveryCount('${item.recipientCount} recipients'),
+          _deliveryCount('${item.readCount} read'),
+          _deliveryCount('${item.unreadCount} unread'),
+        ]),
+        const SizedBox(height: 7),
+        Text('${item.createdByName} · ${_date(item.createdAt)}',
+          style: const TextStyle(color: cyMuted, fontSize: 10)),
+      ]),
+    );
+  }
+
+  Widget _deliveryCount(String label) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(color: const Color(0xFFF2F5F7),
+          borderRadius: BorderRadius.circular(20)),
+        child: Text(label, style: const TextStyle(color: Color(0xFF536B7E),
+          fontSize: 10, fontWeight: FontWeight.w800)),
       );
 
   Widget _notificationCard(SystemNotification item) {
