@@ -675,7 +675,6 @@ class _PrivateInventoryImage extends StatefulWidget {
     this.cacheKey = '',
     this.size = 100,
     this.height,
-    super.key,
   });
   final ProductionAppStore store;
   final String itemId;
