@@ -133,7 +133,8 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     api.token = null;
     signedIn = false;
     people.clear(); teams.clear(); groups.clear(); events.clear();
-    attendance.clear(); complaints.clear(); workNotices.clear();
+    attendance.clear(); complaints.clear(); workNotices.clear(); notifications.clear();
+    unreadNotificationCount=0;
     _covers.clear();
     // Protected permit scans must not remain cached on a shared device once
     // the user's session is revoked or the user signs out.
@@ -175,6 +176,19 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     try {
       final snapshot = Map<String, dynamic>.from(
           await api.request('GET', '/bootstrap') as Map);
+      Map<String, dynamic>? notificationSnapshot;
+      try {
+        notificationSnapshot = Map<String, dynamic>.from(
+            await api.request('GET', '/notifications?take=100') as Map);
+      } on ManpowerApiException catch (error) {
+        // The core workforce session remains usable if the web API is being
+        // upgraded ahead of the Android client. Notifications appear as soon
+        // as the versioned endpoint is deployed.
+        if (error.status == 401) rethrow;
+      } catch (_) {
+        // Notification delivery is an optional layer; a transient read error
+        // must not block attendance, chat, or other workforce screens.
+      }
       List<T> parse<T>(String key, T Function(Map<String, dynamic>) fromJson) =>
           (snapshot[key] as List? ?? [])
               .map((e) => fromJson(Map<String, dynamic>.from(e as Map))).toList();
@@ -196,6 +210,12 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       final newEvents = parse('events', GroupEvent.fromJson);
       final newComplaints = parse('complaints', GroupComplaint.fromJson);
       final newNotices = parse('workNotices', WorkNotice.fromJson);
+      final newNotifications=(notificationSnapshot?['notifications'] as List? ?? [])
+          .map((item)=>SystemNotification.fromJson(
+              Map<String,dynamic>.from(item as Map))).toList();
+      final newUnreadNotificationCount=
+          (notificationSnapshot?['unreadCount'] as num?)?.toInt() ??
+          newNotifications.where((item)=>!item.isRead).length;
       final rawAttendance = (snapshot['attendance'] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final newAttendance = <AttendanceReport>[];
@@ -220,6 +240,8 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       events..clear()..addAll(newEvents);
       complaints..clear()..addAll(newComplaints);
       workNotices..clear()..addAll(newNotices);
+      notifications..clear()..addAll(newNotifications);
+      unreadNotificationCount=newUnreadNotificationCount;
       attendance..clear()..addAll(newAttendance);
       currentUserId = snapshot['currentUserId'] as String;
       overtimeMultiplier = (snapshot['overtimeMultiplier'] as num).toDouble();
@@ -430,6 +452,31 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       'company':company,'location':location,'date':dayKey(date),
       'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
     }));
+  }
+
+  Future<void> sendSystemNotificationRemote({
+    required String title,
+    required String message,
+    required String category,
+    required String priority,
+    required String audience,
+    String? groupId,
+    List<String> recipientIds=const [],
+  }) async {
+    if(!isAdmin)throw StateError('Administrator access required.');
+    await _submit(() => api.request('POST','/notifications',body:{
+      'title':title.trim(),'message':message.trim(),'category':category,
+      'priority':priority,'audience':audience,'groupId':groupId,
+      'recipientIds':recipientIds,
+    }));
+  }
+
+  Future<void> markSystemNotificationReadRemote(String id) async {
+    await _submit(() => api.request('POST','/notifications/$id/read'));
+  }
+
+  Future<void> markAllSystemNotificationsReadRemote() async {
+    await _submit(() => api.request('POST','/notifications/read-all'));
   }
   Future<void> manageUserRemote({
     required String id,required String name,required String username,
