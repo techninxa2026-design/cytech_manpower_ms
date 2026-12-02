@@ -286,6 +286,7 @@ void main(){
           debugPrint('LAYOUT DETAILS: '+layoutError.diagnostics
             .map((detail)=>detail.toString()).join('\n'));
         }
+        if(layoutError!=null)debugDumpRenderTree();
         expect(layoutError,isNull,
           reason:'${persona.$1} workspace tab $index overflowed at 360×640');
       }
