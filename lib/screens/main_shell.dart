@@ -170,7 +170,7 @@ class _MainShellState extends State<MainShell>{
           _teams(),
           store.isAdmin?AccountsCenter(store:store):_profile(),
           if(store is ProductionAppStore && store.isAdmin)
-            InventoryCenter(store:store),
+            InventoryCenter(store:store as ProductionAppStore),
           if(store.isAdmin)AttendanceRecordsCenter(store:store),
           if(store.isAdmin)UsersCenter(store:store),
           if(store.hasEngineerRole)EngineerApprovalsCenter(key:ValueKey(store.currentUserId),store:store),
