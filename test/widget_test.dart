@@ -259,7 +259,7 @@ void main(){
       expect(find.text('Enter your full name.'),findsOneWidget);
       expect(find.text('Enter your username or email.'),findsOneWidget);
       expect(find.text('Enter your password.'),findsOneWidget);
-      expect(find.text('Confirm your password.'),findsOneWidget);
+      expect(find.text('Confirm password'),findsNothing);
       expect(tester.takeException(),isNull,reason:'Registration overflow at $size');
     }
     await tester.pumpWidget(const SizedBox.shrink());
