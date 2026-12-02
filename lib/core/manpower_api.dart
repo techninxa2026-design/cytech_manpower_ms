@@ -12,10 +12,10 @@ class ManpowerApiException implements Exception {
 }
 
 class ManpowerApi {
+  static const productionBaseUrl = 'https://cytechbd.com/api/v1/manpower';
+
   ManpowerApi({String? baseUrl})
-      : baseUrl = baseUrl ??
-            const String.fromEnvironment('CYTECH_MANPOWER_API_BASE',
-                defaultValue: 'https://cytechbd.com/api/v1/manpower') {
+      : baseUrl = baseUrl ?? productionBaseUrl {
     if (Uri.parse(this.baseUrl).scheme != 'https') {
       throw ArgumentError('Production API connections must use HTTPS.');
     }

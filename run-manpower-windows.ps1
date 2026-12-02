@@ -1,8 +1,8 @@
 # Windows PowerShell 5.1+ — Cytech Manpower Android, NOT IDCOLDA Solar.
-# Builds a debug APK and optionally installs it without uninstalling an
-# existing application or deleting its local data.
+# Builds a debug APK for QA, optionally installs it, or builds signed release
+# APK/AAB artifacts without changing the installed application or its data.
 param(
-    [ValidateSet('Check', 'Build', 'Install')]
+    [ValidateSet('Check', 'Build', 'Install', 'Release')]
     [string]$Action = 'Build',
     [string]$DeviceId = ''
 )
@@ -23,8 +23,9 @@ if ($pubspec -notmatch '(?m)^name:\s*cytech_mms\s*$' -or
     throw 'Wrong repository. Run from cytech_manpower_ms. Never install the IDCOLDA Solar APK for Manpower.'
 }
 
-$api = 'https://cytechbd.com/api/v1/manpower'
 $apk = Join-Path $project 'build\app\outputs\flutter-apk\app-debug.apk'
+$releaseApk = Join-Path $project 'build\app\outputs\flutter-apk\app-release.apk'
+$releaseBundle = Join-Path $project 'build\app\outputs\bundle\release\app-release.aab'
 
 function Invoke-Checked([string]$exe, [string[]]$arguments) {
     & $exe @arguments
@@ -37,7 +38,7 @@ if (!(Get-Command flutter -ErrorAction SilentlyContinue)) {
     throw 'Flutter is not on PATH. Open the terminal where flutter doctor works.'
 }
 Write-Host 'Verified project: Cytech Manpower (com.techninxa.cytech_mms)' -ForegroundColor Green
-Write-Host ('Production API: ' + $api)
+Write-Host 'Production API is fixed in app source: https://cytechbd.com/api/v1/manpower' -ForegroundColor Green
 
 Invoke-Checked -exe 'flutter' -arguments @('pub', 'get')
 Invoke-Checked -exe 'flutter' -arguments @('analyze', '--no-fatal-infos')
@@ -48,7 +49,19 @@ if ($Action -eq 'Check') {
     exit 0
 }
 
-Invoke-Checked -exe 'flutter' -arguments @('build', 'apk', '--debug', ('--dart-define=CYTECH_MANPOWER_API_BASE=' + $api))
+if ($Action -eq 'Release') {
+    Invoke-Checked -exe 'flutter' -arguments @('build', 'appbundle', '--release')
+    Invoke-Checked -exe 'flutter' -arguments @('build', 'apk', '--release')
+    if (!(Test-Path -LiteralPath $releaseBundle) -or !(Test-Path -LiteralPath $releaseApk)) {
+        throw 'Release build completed without both expected signed artifacts.'
+    }
+    Write-Host ('Production AAB: ' + $releaseBundle) -ForegroundColor Green
+    Write-Host ('Production APK: ' + $releaseApk) -ForegroundColor Green
+    Write-Host 'These release builds require the company upload keystore in android/key.properties.'
+    exit 0
+}
+
+Invoke-Checked -exe 'flutter' -arguments @('build', 'apk', '--debug')
 if (!(Test-Path -LiteralPath $apk)) {
     throw ('APK missing after successful build: ' + $apk)
 }
