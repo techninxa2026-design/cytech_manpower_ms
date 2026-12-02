@@ -134,6 +134,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     signedIn = false;
     people.clear(); teams.clear(); groups.clear(); events.clear();
     attendance.clear(); complaints.clear(); workNotices.clear(); notifications.clear();
+    sentNotifications.clear();
     unreadNotificationCount=0;
     _covers.clear();
     // Protected permit scans must not remain cached on a shared device once
@@ -193,6 +194,24 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
           (snapshot[key] as List? ?? [])
               .map((e) => fromJson(Map<String, dynamic>.from(e as Map))).toList();
       final newPeople = parse('people', Person.fromJson);
+      final snapshotUserId=(snapshot['currentUserId']??'').toString();
+      final currentIsAdmin=newPeople.any((person)=>
+          person.id==snapshotUserId&&person.isAdmin);
+      Map<String,dynamic>? sentNotificationSnapshot;
+      if(currentIsAdmin){
+        try{
+          sentNotificationSnapshot=Map<String,dynamic>.from(
+              await api.request('GET','/notifications/sent?take=100') as Map);
+        } on ManpowerApiException catch(error){
+          if(error.status==401)rethrow;
+          // Keep core workforce sync available if delivery tracking is offline.
+        } catch(_){
+          // A tracking read failure must not block the user's normal workspace.
+        }
+      }
+      final newSentNotifications=(sentNotificationSnapshot?['notifications'] as List? ?? [])
+          .map((item)=>SentSystemNotification.fromJson(
+              Map<String,dynamic>.from(item as Map))).toList();
       final newTeams = parse('teams', CrewTeam.fromJson);
       final rawGroups = (snapshot['groups'] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -241,9 +260,16 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       complaints..clear()..addAll(newComplaints);
       workNotices..clear()..addAll(newNotices);
       notifications..clear()..addAll(newNotifications);
+      if(currentIsAdmin){
+        if(sentNotificationSnapshot!=null){
+          sentNotifications..clear()..addAll(newSentNotifications);
+        }
+      }else{
+        sentNotifications.clear();
+      }
       unreadNotificationCount=newUnreadNotificationCount;
       attendance..clear()..addAll(newAttendance);
-      currentUserId = snapshot['currentUserId'] as String;
+      currentUserId = snapshotUserId;
       overtimeMultiplier = (snapshot['overtimeMultiplier'] as num).toDouble();
       storageError = null;
       notifyListeners();

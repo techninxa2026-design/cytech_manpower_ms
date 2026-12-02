@@ -170,6 +170,28 @@ class SystemNotification {
     readAt:json['readAt']?.toString());
 }
 
+class SentSystemNotification {
+  const SentSystemNotification({required this.id,required this.title,
+    required this.message,required this.category,required this.priority,
+    required this.audienceType,required this.createdByName,required this.createdAt,
+    required this.recipientCount,required this.readCount,required this.unreadCount,
+    this.groupId,this.groupName});
+  final String id,title,message,category,priority,audienceType,createdByName,createdAt;
+  final String? groupId,groupName;
+  final int recipientCount,readCount,unreadCount;
+  factory SentSystemNotification.fromJson(Map<String,dynamic> json)=>SentSystemNotification(
+    id:(json['id']??'').toString(),title:(json['title']??'').toString(),
+    message:(json['message']??'').toString(),category:(json['category']??'general').toString(),
+    priority:(json['priority']??'normal').toString(),
+    audienceType:(json['audienceType']??'all').toString(),
+    createdByName:(json['createdByName']??'Cytech Manpower').toString(),
+    createdAt:(json['createdAt']??'').toString(),
+    recipientCount:(json['recipientCount'] as num?)?.toInt()??0,
+    readCount:(json['readCount'] as num?)?.toInt()??0,
+    unreadCount:(json['unreadCount'] as num?)?.toInt()??0,
+    groupId:json['groupId']?.toString(),groupName:json['groupName']?.toString());
+}
+
 class AppStore extends ChangeNotifier {
   static const storageKey='cytech_manpower_offline_v1';
   final List<Person> people=[];
@@ -180,6 +202,7 @@ class AppStore extends ChangeNotifier {
   final List<GroupComplaint> complaints=[];
   final List<WorkNotice> workNotices=[];
   final List<SystemNotification> notifications=[];
+  final List<SentSystemNotification> sentNotifications=[];
   int unreadNotificationCount=0;
   double overtimeMultiplier=1.0;
   String currentUserId='admin';
