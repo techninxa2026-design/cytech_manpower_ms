@@ -11,6 +11,7 @@ import 'accounts_page.dart';
 import 'users_center.dart';
 import 'attendance_records.dart';
 import 'engineer_approvals.dart';
+import 'inventory_center.dart';
 
 void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -66,6 +67,8 @@ class _MainShellState extends State<MainShell>{
     ( 'Teams',Icons.groups_rounded),
     (store.isAdmin?'Accounts':'Profile',
       store.isAdmin?Icons.account_balance_wallet_rounded:Icons.person_rounded),
+    if(store is ProductionAppStore && store.isAdmin)
+      ('Inventory',Icons.inventory_2_rounded),
     if(store.isAdmin)('Records',Icons.fact_check_rounded),
     if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
     if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
@@ -119,7 +122,9 @@ class _MainShellState extends State<MainShell>{
   }
   Widget _buildShell(BuildContext context){
     final titles=['Workspace','Groups','Public Notices','Teams',
-      store.isAdmin?'Accounts':'Profile',if(store.isAdmin)'Attendance Records',
+      store.isAdmin?'Accounts':'Profile',
+      if(store is ProductionAppStore && store.isAdmin)'Inventory',
+      if(store.isAdmin)'Attendance Records',
       if(store.isAdmin)'Users & Roles',
       if(store.hasEngineerRole)'Approvals'];
     final pending=store.engineerPendingAttendance.length;
@@ -164,6 +169,8 @@ class _MainShellState extends State<MainShell>{
           WorkNoticeCenter(store:store),
           _teams(),
           store.isAdmin?AccountsCenter(store:store):_profile(),
+          if(store is ProductionAppStore && store.isAdmin)
+            InventoryCenter(store:store),
           if(store.isAdmin)AttendanceRecordsCenter(store:store),
           if(store.isAdmin)UsersCenter(store:store),
           if(store.hasEngineerRole)EngineerApprovalsCenter(key:ValueKey(store.currentUserId),store:store),
@@ -316,6 +323,9 @@ class _MainShellState extends State<MainShell>{
             child:_groupCard(g)),
           SectionTitle('Latest operational updates',action:'GROUPS',onTap:()=>changeTab(1)),
           _updates(groups),
+          const SizedBox(height:10),
+          if(store is! ProductionAppStore)
+            const InfoBanner('Offline test fixture. Production Android uses secure server data.',color:cyNavy),
         ])),
     ]);
   }
@@ -516,6 +526,28 @@ class _MainShellState extends State<MainShell>{
       ])),
       const BrandMark(size:28),
     ])),
+    if(store is! ProductionAppStore)const SectionTitle('Demo persona switcher'),
+    if(store is! ProductionAppStore)const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
+      'Engineer and Member screens. This is not a production security feature.'),
+    if(store is! ProductionAppStore)const SizedBox(height:12),
+    if(store is! ProductionAppStore)for(final entry in [
+      ('admin','Workspace Admin'),('ayesha','Supervisor · Site Alpha'),
+      ('fahim','Engineer · Site Alpha'),('rafi','General Member'),
+      ('nabila','Supervisor · Project Delta'),
+    ])Padding(padding:const EdgeInsets.only(bottom:8),
+      child:CyCard(onTap:(){
+        store.demoAs(entry.$1);
+        Navigator.of(context).popUntil((route)=>route.isFirst);
+        changeTab(0);
+        toast(context,'Previewing as '+entry.$2);
+      },child:Row(children:[
+        PersonAvatar(store.person(entry.$1)),const SizedBox(width:12),
+        Expanded(child:Text(entry.$2,style:const TextStyle(
+          color:cyNavy,fontWeight:FontWeight.w800,fontSize:12))),
+        if(store.currentUserId==entry.$1)
+          const Icon(Icons.check_circle_rounded,color:cyOrange,size:20)
+        else const Icon(Icons.chevron_right_rounded,color:cyMuted)
+      ]))),
     if(store is ProductionAppStore && !store.isAdmin && store.visibleGroups.isEmpty)
       const InfoBanner('Your selected role is awaiting administrator approval. '
         'A group-specific role is granted after a team and group assignment.',
@@ -530,14 +562,13 @@ class _MainShellState extends State<MainShell>{
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
-        title:const Text('Registered workers',style:TextStyle(fontWeight:FontWeight.w800)),
+        title:Text(store is ProductionAppStore?'Registered workers':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
         trailing:Text(store.people.length.toString())),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.storage_outlined,color:cyOrange),
-        title:const Text('Company workspace',style:TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:const Text('Your work information is synchronized securely across your devices.'),
-      ),
+        title:Text(store is ProductionAppStore?'Cytech cloud workspace':'Local-only data storage',style:const TextStyle(fontWeight:FontWeight.w800)),
+        subtitle:Text(store is ProductionAppStore?'SQL Server · cytechbd.com · secure HTTPS':'This phone only. No cloud synchronization.')),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.logout_rounded,color:cyOrange),
