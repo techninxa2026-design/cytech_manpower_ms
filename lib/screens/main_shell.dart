@@ -537,6 +537,7 @@ class _MainShellState extends State<MainShell>{
         leading:const Icon(Icons.storage_outlined,color:cyOrange),
         title:const Text('Company workspace',style:TextStyle(fontWeight:FontWeight.w800)),
         subtitle:const Text('Your work information is synchronized securely across your devices.'),
+      ),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.logout_rounded,color:cyOrange),
