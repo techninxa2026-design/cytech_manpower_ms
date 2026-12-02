@@ -282,11 +282,6 @@ void main(){
         await tester.tap(find.byKey(Key('dock_$index')));
         await tester.pumpAndSettle();
         final layoutError=tester.takeException();
-        if(layoutError is FlutterError){
-          debugPrint('LAYOUT DETAILS: '+layoutError.diagnostics
-            .map((detail)=>detail.toString()).join('\n'));
-        }
-        if(layoutError!=null)debugDumpRenderTree();
         expect(layoutError,isNull,
           reason:'${persona.$1} workspace tab $index overflowed at 360×640');
       }
