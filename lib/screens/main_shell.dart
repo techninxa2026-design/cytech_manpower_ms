@@ -12,6 +12,7 @@ import 'users_center.dart';
 import 'attendance_records.dart';
 import 'engineer_approvals.dart';
 import 'inventory_center.dart';
+import 'system_notifications.dart';
 
 void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -57,6 +58,12 @@ class _MainShellState extends State<MainShell>{
     if(widget.controller case final controller?){controller.changeSearch(value);}
     else{setState(()=>_search=value);}
   }
+  void _openNotifications(){
+    Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>Scaffold(
+      appBar:AppBar(title:const Text('Notifications')),
+      body:SafeArea(child:SystemNotificationsCenter(store:store)),
+    )));
+  }
 
   // Keep the approved compact dock, but always provide access to every
   // destination on narrow Android devices without requiring a hidden swipe.
@@ -72,7 +79,14 @@ class _MainShellState extends State<MainShell>{
     if(store.isAdmin)('Records',Icons.fact_check_rounded),
     if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
     if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
+    ('Notifications',Icons.notifications_rounded),
   ];
+
+  int _badgeFor(String title,int pending)=>switch(title){
+    'Approvals'=>pending,
+    'Notifications'=>store.unreadNotificationCount,
+    _=>0,
+  };
 
   void _openSections(){
     final sections=_sections;
@@ -104,7 +118,8 @@ class _MainShellState extends State<MainShell>{
                   const Icon(Icons.chevron_right_rounded,color:cyMuted),
                 onTap:(){
                   Navigator.of(sheetContext).pop();
-                  changeTab(item.key);
+                  if(item.value.$1=='Notifications')_openNotifications();
+                  else changeTab(item.key);
                 },
               ),
           ])),
@@ -189,7 +204,7 @@ class _MainShellState extends State<MainShell>{
           for(final item in _sections.asMap().entries)SizedBox(width:store.isAdmin?73:64,child:InkWell(
             key:Key('dock_'+item.key.toString()),
             borderRadius:BorderRadius.circular(16),
-            onTap:()=>changeTab(item.key),
+            onTap:()=>item.value.$1=='Notifications'?_openNotifications():changeTab(item.key),
             child:AnimatedContainer(duration:const Duration(milliseconds:200),
               padding:const EdgeInsets.symmetric(vertical:8,horizontal:2),
               decoration:BoxDecoration(
@@ -198,11 +213,11 @@ class _MainShellState extends State<MainShell>{
               child:Column(mainAxisSize:MainAxisSize.min,children:[
                 Stack(clipBehavior:Clip.none,children:[
                   Icon(item.value.$2,size:19,color:activeTab==item.key?Colors.white:const Color(0xFF91A7B8)),
-                  if(item.value.$1=='Approvals'&&pending>0)Positioned(top:-6,right:-12,
+                  if(_badgeFor(item.value.$1,pending)>0)Positioned(top:-6,right:-12,
                     child:Container(padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),
                       decoration:BoxDecoration(color:activeTab==item.key?Colors.white:cyOrange,
                         borderRadius:BorderRadius.circular(10)),
-                      child:Text(pending>99?'99+':pending.toString(),style:TextStyle(fontSize:8,
+                      child:Text(_badgeFor(item.value.$1,pending)>99?'99+':_badgeFor(item.value.$1,pending).toString(),style:TextStyle(fontSize:8,
                         fontWeight:FontWeight.w900,color:activeTab==item.key?cyOrange:Colors.white)))),
                 ]),
                 const SizedBox(height:5),
@@ -238,6 +253,18 @@ class _MainShellState extends State<MainShell>{
           crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
             const BrandLockup(dark:true,compact:true),const Spacer(),
+            Stack(clipBehavior:Clip.none,children:[
+              IconButton(
+                tooltip:'Notifications',
+                onPressed:_openNotifications,
+                icon:const Icon(Icons.notifications_outlined,color:Colors.white),
+              ),
+              if(store.unreadNotificationCount>0)Positioned(right:3,top:2,
+                child:Container(width:17,height:17,alignment:Alignment.center,
+                  decoration:const BoxDecoration(color:cyOrange,shape:BoxShape.circle),
+                  child:Text(store.unreadNotificationCount>9?'9+':store.unreadNotificationCount.toString(),
+                    style:const TextStyle(color:Colors.white,fontSize:8,fontWeight:FontWeight.w900)))),
+            ]),
             InkWell(onTap:()=>store.isAdmin?Navigator.push(context,MaterialPageRoute(
               builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Profile')),
                 body:SafeArea(child:_profile())))):changeTab(4),

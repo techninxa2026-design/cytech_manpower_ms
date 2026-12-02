@@ -151,6 +151,25 @@ class WorkNotice {
     'createdAt':createdAt,'instructions':instructions,'memberIds':memberIds};
 }
 
+class SystemNotification {
+  SystemNotification({required this.id,required this.title,required this.message,
+    required this.category,required this.priority,required this.audienceType,
+    required this.createdByName,required this.createdAt,required this.isRead,
+    this.groupId,this.groupName,this.readAt});
+  final String id,title,message,category,priority,audienceType,createdByName,createdAt;
+  final String? groupId,groupName,readAt;
+  final bool isRead;
+  factory SystemNotification.fromJson(Map<String,dynamic> json)=>SystemNotification(
+    id:(json['id']??'').toString(),title:(json['title']??'').toString(),
+    message:(json['message']??'').toString(),category:(json['category']??'general').toString(),
+    priority:(json['priority']??'normal').toString(),
+    audienceType:(json['audienceType']??'all').toString(),
+    createdByName:(json['createdByName']??'Cytech Manpower').toString(),
+    createdAt:(json['createdAt']??'').toString(),isRead:json['isRead']==true,
+    groupId:json['groupId']?.toString(),groupName:json['groupName']?.toString(),
+    readAt:json['readAt']?.toString());
+}
+
 class AppStore extends ChangeNotifier {
   static const storageKey='cytech_manpower_offline_v1';
   final List<Person> people=[];
@@ -160,6 +179,8 @@ class AppStore extends ChangeNotifier {
   final List<AttendanceReport> attendance=[];
   final List<GroupComplaint> complaints=[];
   final List<WorkNotice> workNotices=[];
+  final List<SystemNotification> notifications=[];
+  int unreadNotificationCount=0;
   double overtimeMultiplier=1.0;
   String currentUserId='admin';
   bool signedIn=false;

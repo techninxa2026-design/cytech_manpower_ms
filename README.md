@@ -21,6 +21,7 @@ Before claiming Play Store readiness, read [the production audit and release che
 - Global **Manpower Admin** is granted/revoked by the corporate site administrator from the web portal, independent from corporate site administrator credentials. Per-group roles: **Supervisor**, **Engineer**, **Member**. The same user may have different group roles. Backend enforces all permissions, not UI buttons.
 - Live screens use `ProductionAppStore` plus `ManpowerApi`. The old `AppStore` contains offline seed records only as a **test fixture** for existing widget tests; it is NOT instantiated in `lib/main.dart`.
 - Online data refresh on login, successful writes, and periodic polling. Offline server writes are not queued or silently treated as completed; a network failure must display an error.
+- System updates use a shared SQL-backed inbox. Manpower Admin can send to all active workers, one group, or selected workers; delivery and read status are shared with the MVC portal through the authenticated API.
 
 ## Windows: run the correct Manpower Android app
 
@@ -82,6 +83,7 @@ The debug APK in GitHub Actions is for testing only. A signed production APK/AAB
 | Engineer approval | Independently approves current group attendance | Cannot approve twice or approve own report; revised report requires fresh approval |
 | Accounts and daily records | 8h regular plus overtime; admin records and PDF | SQL payroll and print views; evidence access authenticated; wages private |
 | Payroll | Estimated gross wages & PDF/share | Historical rate snapshots; not a payslip or payment confirmation |
+| System notifications | Shared inbox, unread badge, read receipts; Admin can send to everyone, a group, or selected workers | Recipient-scoped read state shared with the MVC portal; foreground refresh keeps the badge current |
 
 ## First real admin
 
