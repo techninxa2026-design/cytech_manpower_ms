@@ -316,9 +316,6 @@ class _MainShellState extends State<MainShell>{
             child:_groupCard(g)),
           SectionTitle('Latest operational updates',action:'GROUPS',onTap:()=>changeTab(1)),
           _updates(groups),
-          const SizedBox(height:10),
-          if(store is! ProductionAppStore)
-            const InfoBanner('Offline test fixture. Production Android uses secure server data.',color:cyNavy),
         ])),
     ]);
   }
@@ -519,28 +516,6 @@ class _MainShellState extends State<MainShell>{
       ])),
       const BrandMark(size:28),
     ])),
-    if(store is! ProductionAppStore)const SectionTitle('Demo persona switcher'),
-    if(store is! ProductionAppStore)const InfoBanner('Preview-only role switching lets you test Admin, Supervisor, '
-      'Engineer and Member screens. This is not a production security feature.'),
-    if(store is! ProductionAppStore)const SizedBox(height:12),
-    if(store is! ProductionAppStore)for(final entry in [
-      ('admin','Workspace Admin'),('ayesha','Supervisor · Site Alpha'),
-      ('fahim','Engineer · Site Alpha'),('rafi','General Member'),
-      ('nabila','Supervisor · Project Delta'),
-    ])Padding(padding:const EdgeInsets.only(bottom:8),
-      child:CyCard(onTap:(){
-        store.demoAs(entry.$1);
-        Navigator.of(context).popUntil((route)=>route.isFirst);
-        changeTab(0);
-        toast(context,'Previewing as '+entry.$2);
-      },child:Row(children:[
-        PersonAvatar(store.person(entry.$1)),const SizedBox(width:12),
-        Expanded(child:Text(entry.$2,style:const TextStyle(
-          color:cyNavy,fontWeight:FontWeight.w800,fontSize:12))),
-        if(store.currentUserId==entry.$1)
-          const Icon(Icons.check_circle_rounded,color:cyOrange,size:20)
-        else const Icon(Icons.chevron_right_rounded,color:cyMuted)
-      ]))),
     if(store is ProductionAppStore && !store.isAdmin && store.visibleGroups.isEmpty)
       const InfoBanner('Your selected role is awaiting administrator approval. '
         'A group-specific role is granted after a team and group assignment.',
@@ -555,13 +530,13 @@ class _MainShellState extends State<MainShell>{
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
-        title:Text(store is ProductionAppStore?'Registered workers':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
+        title:const Text('Registered workers',style:TextStyle(fontWeight:FontWeight.w800)),
         trailing:Text(store.people.length.toString())),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.storage_outlined,color:cyOrange),
-        title:Text(store is ProductionAppStore?'Cytech cloud workspace':'Local-only data storage',style:const TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:Text(store is ProductionAppStore?'SQL Server · cytechbd.com · secure HTTPS':'This phone only. No cloud synchronization.')),
+        title:const Text('Company workspace',style:TextStyle(fontWeight:FontWeight.w800)),
+        subtitle:const Text('Your work information is synchronized securely across your devices.'),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,
         leading:const Icon(Icons.logout_rounded,color:cyOrange),

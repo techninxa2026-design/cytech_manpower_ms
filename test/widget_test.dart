@@ -19,6 +19,7 @@ import 'package:cytech_mms/core/payroll.dart';
 import 'package:cytech_mms/core/payroll_pdf.dart';
 import 'package:cytech_mms/core/daily_attendance_pdf.dart';
 import 'package:cytech_mms/screens/daily_attendance_print.dart';
+import 'package:cytech_mms/screens/entry_flow.dart';
 import 'package:image/image.dart' as img;
 
 void main(){
@@ -222,6 +223,65 @@ void main(){
     await tester.pumpAndSettle();
     expect(store.signedIn,isTrue);
     expect(find.text('People in sync.\nWork in motion.'),findsOneWidget);
+  });
+  testWidgets('production registration fits narrow phones and validates clearly',(tester)async{
+    final api=_RecordingManpowerApi();
+    final store=ProductionAppStore(api:api);
+    addTearDown(store.dispose);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    for(final size in [const Size(320,568),const Size(360,640),const Size(390,844)]){
+      tester.view.physicalSize=size;
+      await tester.pumpWidget(MaterialApp(
+        theme:cytechTheme(),
+        builder:(context,child)=>MediaQuery(
+          data:MediaQuery.of(context).copyWith(
+            textScaler:TextScaler.linear(size.width<=320?1.15:1.0)),
+          child:child!),
+        home:EntryFlow(store:store),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('GET STARTED'));
+      await tester.tap(find.text('GET STARTED'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('register_role')),findsOneWidget);
+      expect(find.textContaining(RegExp('demo|offline|preview|live api',caseSensitive:false)),
+        findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('register_continue')));
+      await tester.tap(find.byKey(const Key('register_continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter your full name.'),findsOneWidget);
+      expect(find.text('Enter your username or email.'),findsOneWidget);
+      expect(find.text('Enter your password.'),findsOneWidget);
+      expect(find.text('Confirm your password.'),findsOneWidget);
+      expect(tester.takeException(),isNull,reason:'Registration overflow at $size');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('every role workspace screen fits a compact phone',(tester)async{
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(360,640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    await tester.pumpWidget(MyApp(store:store));
+    await tester.pumpAndSettle();
+    for(final persona in [
+      ('admin',7),('fahim',6),('ayesha',5),('rafi',5)
+    ]){
+      store.demoAs(persona.$1);
+      await tester.pumpAndSettle();
+      for(var index=0;index<persona.$2;index++){
+        await tester.tap(find.byKey(Key('dock_$index')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(),isNull,
+          reason:'${persona.$1} workspace tab $index overflowed at 360×640');
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
   });
 
   testWidgets('Android sign-in provides password visibility toggle',(tester)async{

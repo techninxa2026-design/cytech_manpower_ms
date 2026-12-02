@@ -143,7 +143,7 @@ class _TeamEditorState extends State<TeamEditor>{
                 color:members.contains(p.id)?cyOrange:cyMuted),
             ]))),
         if(people.isEmpty)const EmptyPanel(title:'No matching users',
-          message:'Try another search or register a demo account.'),
+          message:'Create a worker account in Accounts, then return to add them to this team.'),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(

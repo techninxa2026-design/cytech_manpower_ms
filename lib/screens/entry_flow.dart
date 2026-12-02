@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
+import '../core/manpower_api.dart';
 
 class EntryFlow extends StatefulWidget{
   const EntryFlow({super.key,required this.store});
@@ -15,9 +16,13 @@ class _EntryFlowState extends State<EntryFlow>{
   final password=TextEditingController();
   final confirmation=TextEditingController();
   final fullName=TextEditingController();
+  final authFormKey=GlobalKey<FormState>();
   bool submitting=false;
   bool showPassword=false;
   bool showConfirmation=false;
+  static final _handlePattern=RegExp(r'^[a-z0-9_.-]{3,60}$');
+  static final _emailPattern=RegExp(
+    r'^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$');
   @override void dispose(){username.dispose();password.dispose();confirmation.dispose();fullName.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     return switch(step){
@@ -25,6 +30,40 @@ class _EntryFlowState extends State<EntryFlow>{
       'register'=>_auth(true),
       _=>_splash(),
     };
+  }
+  String? _usernameError(String? value,{required bool registering}){
+    final username=(value??'').trim().toLowerCase();
+    if(username.isEmpty)return 'Enter your username or email.';
+    if(registering&&username.length>80)return 'Use no more than 80 characters.';
+    if(registering&&!_handlePattern.hasMatch(username)&&!_emailPattern.hasMatch(username)){
+      return 'Use a 3–60 character username or a valid email address.';
+    }
+    return null;
+  }
+  String? _passwordError(String? value,{required bool registering}){
+    if(value==null||value.isEmpty)return 'Enter your password.';
+    if(registering&&value.length<8)return 'Use at least 8 characters.';
+    if(registering&&value.length>128)return 'Use no more than 128 characters.';
+    return null;
+  }
+  Future<void> _submitAuth(bool register)async{
+    if(submitting)return;
+    if(widget.store is ProductionAppStore){
+      if(!(authFormKey.currentState?.validate()??false))return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(()=>submitting=true);
+      try{
+        await (widget.store as ProductionAppStore).authenticate(
+          username:username.text,password:password.text,
+          name:fullName.text,requestedRole:requestedRole,registering:register);
+      }catch(e){
+        final message=e is ManpowerApiException
+          ?e.message:'Unable to connect to Cytech. Check your connection and try again.';
+        if(mounted)toast(context,message);
+      }finally{if(mounted)setState(()=>submitting=false);}
+    }else{
+      widget.store.enter(username:username.text,registering:register);
+    }
   }
   Widget _splash()=>Scaffold(backgroundColor:cyNavy,body:SafeArea(child:LayoutBuilder(
     builder:(context,bounds)=>SingleChildScrollView(child:ConstrainedBox(
@@ -59,7 +98,7 @@ class _EntryFlowState extends State<EntryFlow>{
                   if(widget.store is ProductionAppStore)...[
                     const Icon(Icons.shield_outlined,color:cyOrange,size:28),
                     const SizedBox(width:8),
-                    const Text('Encrypted login',style:TextStyle(
+                    const Text('Secure account access',style:TextStyle(
                       color:cyNavy,fontWeight:FontWeight.w700,fontSize:11)),
                   ]else...[
                     for(final id in ['ayesha','fahim','nabila'])
@@ -67,7 +106,7 @@ class _EntryFlowState extends State<EntryFlow>{
                         child:PersonAvatar(widget.store.person(id),size:30)),
                   ],
                   const Spacer(),
-                  Text(widget.store is ProductionAppStore ? 'LIVE API' : '06 ACTIVE',style:const TextStyle(
+                  const Text('SECURE ACCESS',style:TextStyle(
                     color:cyOrange,fontSize:11,fontWeight:FontWeight.w900))
                 ])
               ]))),
@@ -104,138 +143,136 @@ class _EntryFlowState extends State<EntryFlow>{
             onPressed:()=>setState(()=>step='login'),child:const Text('I ALREADY HAVE AN ACCOUNT'))),
         ])),
       )))));
-  Widget _auth(bool register)=>Scaffold(body:SafeArea(child:SingleChildScrollView(
-    keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
-    padding:const EdgeInsets.fromLTRB(25,22,25,30),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        IconButton(onPressed:()=>setState(()=>step='splash'),
-          icon:const Icon(Icons.arrow_back_ios_new_rounded,size:19),
-          style:IconButton.styleFrom(backgroundColor:Colors.white)),
-        const SizedBox(height:20),
-        const BrandMark(size:58),
-        const SizedBox(height:26),
-        Text(register?'JOIN THE WORKFORCE':'WELCOME BACK',
-          style:const TextStyle(color:cyOrange,fontSize:11,letterSpacing:1.8,fontWeight:FontWeight.w900)),
-        const SizedBox(height:10),
-        Text(register?'Create account.':'Sign in to Cytech.',
-          style:const TextStyle(color:cyNavy,fontSize:31,fontWeight:FontWeight.w900,letterSpacing:-1.5)),
-        const SizedBox(height:8),
-        Text(register?'Join the Cytech manpower community and start collaborating.':
-          'All your teams, groups and site updates in one place.',
-          style:const TextStyle(fontSize:13,color:cyMuted,height:1.6)),
-        const SizedBox(height:21),
-        if(register)...[
-          const FormLabel('Full name'),
-          TextField(controller:fullName,autofillHints:const [AutofillHints.name],
-            keyboardType:TextInputType.name,textCapitalization:TextCapitalization.words,
-            textInputAction:TextInputAction.next,
-            decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined),
-              hintText:'Your full name')),
-        ],
-        if(register)...[
-          const FormLabel('Select your role'),
-          DropdownButtonFormField<String>(
-            key:const Key('register_role'),
-            isExpanded:true,
-            initialValue:requestedRole,
-            decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined)),
-            items:const [
-              DropdownMenuItem(value:'member',child:Text('Member — group updates & chat')),
-              DropdownMenuItem(value:'supervisor',child:Text('Supervisor — attendance & notices')),
-              DropdownMenuItem(value:'engineer',child:Text('Engineer — complaints & approvals'))
-            ],
-            onChanged:submitting?null:(role){
-              if(role!=null)setState(()=>requestedRole=role);
-            },
-          ),
-          const SizedBox(height:9),
-          const InfoBanner(
-            'Your selection is a role request. An administrator must approve '
-            'group access before Supervisor or Engineer permissions become active. '
-            'Admin cannot be selected during registration.',
-            color:cyNavy),
-        ],
-        const FormLabel('Username'),
-        TextField(key:const Key('auth_username'),controller:username,
-          autofillHints:const [AutofillHints.username],
-          autocorrect:false,enableSuggestions:false,
-          textInputAction:TextInputAction.next,
-          decoration:const InputDecoration(prefixIcon:Icon(Icons.person_outline_rounded),
-            hintText:'Enter username')),
-        const FormLabel('Password'),
-        TextField(key:const Key('auth_password'),controller:password,
-          obscureText:!showPassword,autocorrect:false,enableSuggestions:false,
-          autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],
-          textInputAction:register?TextInputAction.next:TextInputAction.done,
-          decoration:InputDecoration(prefixIcon:const Icon(Icons.lock_outline_rounded),
-            hintText:'Enter password',
-            suffixIcon:IconButton(
-              key:const Key('toggle_password_visibility'),
-              tooltip:showPassword?'Hide password':'Show password',
-              onPressed:()=>setState(()=>showPassword=!showPassword),
-              icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
-        if(register)...[
-          const FormLabel('Confirm password'),
-          TextField(controller:confirmation,obscureText:!showConfirmation,
-            autocorrect:false,enableSuggestions:false,
-            autofillHints:const [AutofillHints.newPassword],
-            textInputAction:TextInputAction.done,
-            decoration:InputDecoration(prefixIcon:const Icon(Icons.verified_user_outlined),
-              hintText:'Repeat password',
-              suffixIcon:IconButton(
-                key:const Key('toggle_confirmation_visibility'),
-                tooltip:showConfirmation?'Hide confirmation':'Show confirmation',
-                onPressed:()=>setState(()=>showConfirmation=!showConfirmation),
-                icon:Icon(showConfirmation?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
-        ],
-        const SizedBox(height:26),
-        SizedBox(width:double.infinity,child:FilledButton(
-          key:Key(register?'register_continue':'login_continue'),
-          onPressed:submitting?null:()async{
-            if(widget.store is ProductionAppStore){
-              if(register&&password.text!=confirmation.text){
-                toast(context,'Passwords do not match.');return;
-              }
-              if(username.text.trim().isEmpty||password.text.isEmpty){
-                toast(context,'Enter your username and password.');return;
-              }
-              setState(()=>submitting=true);
-              try{
-                await (widget.store as ProductionAppStore).authenticate(
-                  username:username.text,password:password.text,
-                  name:fullName.text,requestedRole:requestedRole,registering:register);
-              }catch(e){
-                if(mounted)toast(context,e.toString());
-              }finally{if(mounted)setState(()=>submitting=false);}
-            }else{
-              widget.store.enter(username:username.text,registering:register);
-            }
-          },
-          child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Text(submitting?'CONNECTING…':register?'CREATE ACCOUNT':'SIGN IN'),
-            const SizedBox(width:9),const Icon(Icons.arrow_forward_rounded,size:17)
-          ]))),
-        const SizedBox(height:17),
-        Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          Text(register?'Already a member?':'New to Cytech?',
-            style:const TextStyle(color:cyMuted,fontSize:12)),
-          TextButton(onPressed:()=>setState(()=>step=register?'login':'register'),
-            child:Text(register?'Sign in':'Register'))
-        ]),
-        const SizedBox(height:19),
-        if(widget.store is! ProductionAppStore)const InfoBanner('Preview mode: authentication is intentionally bypassed. '
-          'Any sign-in continues to the workspace, while registration creates a local regular-member demo account.',
-          color:cyNavy),
-        const SizedBox(height:14),
-        if(!register&&widget.store is! ProductionAppStore)CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('QUICK DEMO ACCESS',style:TextStyle(color:cyOrange,fontSize:10,
-            fontWeight:FontWeight.w900,letterSpacing:1.1)),
-          const SizedBox(height:10),
-          Wrap(spacing:7,runSpacing:7,children:[
-            for(final p in [
-              ('admin','Admin'),('ayesha','Supervisor'),('fahim','Engineer'),('rafi','Member')
-            ])ActionChip(label:Text(p.$2),onPressed:()=>widget.store.enter(username:p.$1)),
-          ])
-        ])),
-      ]))));
+  Widget _auth(bool register)=>Scaffold(body:SafeArea(child:LayoutBuilder(
+    builder:(context,bounds){
+      final compact=bounds.maxHeight<700;
+      final horizontal=bounds.maxWidth<360?17.0:bounds.maxWidth<420?21.0:26.0;
+      return SingleChildScrollView(
+        keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
+        padding:EdgeInsets.fromLTRB(horizontal,compact?12:22,horizontal,24),
+        child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),
+          child:Form(key:authFormKey,child:AutofillGroup(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              IconButton(onPressed:()=>setState(()=>step='splash'),
+                icon:const Icon(Icons.arrow_back_ios_new_rounded,size:19),
+                style:IconButton.styleFrom(backgroundColor:Colors.white)),
+              SizedBox(height:compact?10:20),
+              BrandMark(size:compact?48:58),
+              SizedBox(height:compact?15:26),
+              Text(register?'JOIN THE WORKFORCE':'WELCOME BACK',
+                style:const TextStyle(color:cyOrange,fontSize:11,letterSpacing:1.8,fontWeight:FontWeight.w900)),
+              const SizedBox(height:8),
+              Text(register?'Create account.':'Sign in to Cytech.',
+                style:TextStyle(color:cyNavy,fontSize:compact?28:31,
+                  fontWeight:FontWeight.w900,letterSpacing:-1.5)),
+              const SizedBox(height:7),
+              Text(register?'Join the Cytech manpower community and start collaborating.':
+                'All your teams, groups and site updates in one place.',
+                style:const TextStyle(fontSize:13,color:cyMuted,height:1.55)),
+              SizedBox(height:compact?14:21),
+              if(register)...[
+                const FormLabel('Full name'),
+                TextFormField(controller:fullName,autofillHints:const [AutofillHints.name],
+                  keyboardType:TextInputType.name,textCapitalization:TextCapitalization.words,
+                  textInputAction:TextInputAction.next,maxLength:120,
+                  validator:widget.store is ProductionAppStore ? (value){
+                    final name=(value??'').trim();
+                    if(name.length<2)return 'Enter your full name.';
+                    if(name.length>120)return 'Use no more than 120 characters.';
+                    return null;
+                  } : null,
+                  decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined),
+                    hintText:'Your full name',counterText:'')),
+                const FormLabel('Select your role'),
+                DropdownButtonFormField<String>(
+                  key:const Key('register_role'),
+                  isExpanded:true,
+                  initialValue:requestedRole,
+                  decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined)),
+                  items:const [
+                    DropdownMenuItem(value:'member',child:Text('Member')),
+                    DropdownMenuItem(value:'supervisor',child:Text('Supervisor')),
+                    DropdownMenuItem(value:'engineer',child:Text('Engineer'))
+                  ],
+                  onChanged:submitting?null:(role){
+                    if(role!=null)setState(()=>requestedRole=role);
+                  },
+                ),
+                const SizedBox(height:7),
+                Text(switch(requestedRole){
+                  'supervisor'=>'Supervisors publish attendance and notices in assigned groups.',
+                  'engineer'=>'Engineers report issues and review attendance in assigned groups.',
+                  _=>'Members receive assigned work notices and group conversations.'
+                },style:const TextStyle(color:cyMuted,fontSize:11,height:1.45)),
+                const SizedBox(height:8),
+                const InfoBanner(
+                  'Your requested role becomes active after an administrator assigns you to a group.',
+                  color:cyNavy),
+              ],
+              const FormLabel('Username'),
+              TextFormField(key:const Key('auth_username'),controller:username,
+                autofillHints:const [AutofillHints.username],
+                autocorrect:false,enableSuggestions:false,maxLength:80,
+                textInputAction:TextInputAction.next,
+                validator:widget.store is ProductionAppStore
+                  ?(value)=>_usernameError(value,registering:register):null,
+                decoration:const InputDecoration(prefixIcon:Icon(Icons.person_outline_rounded),
+                  hintText:'Enter username or email',counterText:'')),
+              const FormLabel('Password'),
+              TextFormField(key:const Key('auth_password'),controller:password,
+                obscureText:!showPassword,autocorrect:false,enableSuggestions:false,
+                maxLength:register?128:null,
+                autofillHints:[register?AutofillHints.newPassword:AutofillHints.password],
+                textInputAction:register?TextInputAction.next:TextInputAction.done,
+                onFieldSubmitted:register?null:(_)=>_submitAuth(false),
+                validator:widget.store is ProductionAppStore
+                  ?(value)=>_passwordError(value,registering:register):null,
+                decoration:InputDecoration(prefixIcon:const Icon(Icons.lock_outline_rounded),
+                  hintText:'Enter password',counterText:'',
+                  helperText:register?'At least 8 characters':null,
+                  suffixIcon:IconButton(
+                    key:const Key('toggle_password_visibility'),
+                    tooltip:showPassword?'Hide password':'Show password',
+                    onPressed:()=>setState(()=>showPassword=!showPassword),
+                    icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
+              if(register)...[
+                const FormLabel('Confirm password'),
+                TextFormField(controller:confirmation,obscureText:!showConfirmation,
+                  autocorrect:false,enableSuggestions:false,maxLength:128,
+                  autofillHints:const [AutofillHints.newPassword],
+                  textInputAction:TextInputAction.done,
+                  onFieldSubmitted:(_)=>_submitAuth(true),
+                  validator:widget.store is ProductionAppStore ? (value){
+                    if(value==null||value.isEmpty)return 'Confirm your password.';
+                    if(value!=password.text)return 'Passwords do not match.';
+                    return null;
+                  } : null,
+                  decoration:InputDecoration(prefixIcon:const Icon(Icons.verified_user_outlined),
+                    hintText:'Repeat password',counterText:'',
+                    suffixIcon:IconButton(
+                      key:const Key('toggle_confirmation_visibility'),
+                      tooltip:showConfirmation?'Hide confirmation':'Show confirmation',
+                      onPressed:()=>setState(()=>showConfirmation=!showConfirmation),
+                      icon:Icon(showConfirmation?Icons.visibility_off_outlined:Icons.visibility_outlined)))),
+              ],
+              SizedBox(height:compact?16:26),
+              SizedBox(width:double.infinity,child:FilledButton(
+                key:Key(register?'register_continue':'login_continue'),
+                onPressed:submitting?null:()=>_submitAuth(register),
+                child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  Flexible(child:Text(submitting?'CONNECTING…':register?'CREATE ACCOUNT':'SIGN IN',
+                    maxLines:1,overflow:TextOverflow.ellipsis)),
+                  const SizedBox(width:9),const Icon(Icons.arrow_forward_rounded,size:17)
+                ]))),
+              const SizedBox(height:10),
+              Center(child:Wrap(alignment:WrapAlignment.center,
+                crossAxisAlignment:WrapCrossAlignment.center,spacing:2,children:[
+                  Text(register?'Already a member?':'New to Cytech?',
+                    style:const TextStyle(color:cyMuted,fontSize:12)),
+                  TextButton(onPressed:submitting?null:()=>setState(()=>step=register?'login':'register'),
+                    child:Text(register?'Sign in':'Register'))
+                ])),
+            ]))))),
+      );
+    }))));
 }

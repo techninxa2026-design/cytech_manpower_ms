@@ -285,7 +285,6 @@ class _UsersCenterState extends State<UsersCenter> {
         decoration:const InputDecoration(prefixIcon:Icon(Icons.search),
           hintText:'Find users by name, username or role')),
       const SizedBox(height:14),
-      if(production==null)const InfoBanner('Live user edits require production API.'),
       if(users.isEmpty)const CyCard(child:Text('No users found.')),
       for(final person in users)Padding(padding:const EdgeInsets.only(bottom:11),
         child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,

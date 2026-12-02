@@ -96,8 +96,6 @@ class _WorkNoticeCenterState extends State<WorkNoticeCenter>{
             AvatarStack(ids:n.memberIds,store:store),
           ],
         ]))),
-      const InfoBanner('Offline preview: Public Notices are stored only on this phone. '
-        'Other phones will not receive them until a backend is connected.'),
     ]);
   }
   void _details(BuildContext context,WorkNotice notice){

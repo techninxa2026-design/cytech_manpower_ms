@@ -437,7 +437,7 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
         ],
         const SizedBox(height:17),
         CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('WAGE PREVIEW',style:TextStyle(color:cyOrange,
+          const Text('PAY ESTIMATE',style:TextStyle(color:cyOrange,
             fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1)),
           const SizedBox(height:11),
           Text(value==null?'Rate not set':bdt(value)+' / hour',
@@ -449,9 +449,6 @@ class _WorkerWageEditorState extends State<WorkerWageEditor>{
           Text('9h shift incl. OT: '+bdt((value??0)*(8+s.overtimeMultiplier)),
             style:const TextStyle(color:Color(0xFFBFD1DC),fontSize:11)),
         ])),
-        const SizedBox(height:12),
-        if(s is! ProductionAppStore)const InfoBanner('For now, worker accounts are local-only. '
-          'Production access control and payroll authorization will require a backend.'),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
