@@ -148,18 +148,19 @@ class _UsersCenterState extends State<UsersCenter> {
             title:const Row(children:[
               Icon(Icons.warning_amber_rounded,color:Color(0xFFB82926)),
               SizedBox(width:9),
-              Expanded(child:Text('Delete user?',style:TextStyle(
+              Expanded(child:Text('Permanently delete this account?',style:TextStyle(
                 fontWeight:FontWeight.w900,color:cyNavy))),
             ]),
             content:SingleChildScrollView(child:Column(
               mainAxisSize:MainAxisSize.min,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('Delete the account for '+person.name+' from both web and Android?',
+              Text('Permanently delete '+person.name+' from the database and free the username '+person.username+'?',
                 style:const TextStyle(fontWeight:FontWeight.w700,color:cyNavy)),
               const SizedBox(height:12),
-              const Text('This blocks sign-in, revokes active sessions and removes '
-                'team and group assignments. Historical attendance, payroll, '
-                'approvals and Work Permits are preserved.',
+              const Text('This removes the account, sign-in sessions, team/group '
+                'assignments and notification access. Web and Android sign-in '
+                'will stop. Historical attendance, payroll, approvals and Work '
+                'Permits remain as business records. This cannot be undone.',
                 style:TextStyle(color:cyMuted,fontSize:12,height:1.5)),
               const SizedBox(height:15),
               Text('Type the username to confirm: '+person.username,
@@ -178,7 +179,7 @@ class _UsersCenterState extends State<UsersCenter> {
                 style:FilledButton.styleFrom(backgroundColor:const Color(0xFFB82926)),
                 onPressed:confirm.text.trim().toLowerCase()==person.username.toLowerCase()
                   ? ()=>Navigator.pop(dialogContext,true):null,
-                child:const Text('DELETE USER')),
+                child:const Text('DELETE PERMANENTLY')),
             ],
           ),
         ),
@@ -187,7 +188,7 @@ class _UsersCenterState extends State<UsersCenter> {
       setState(()=>busy=true);
       try{
         await production!.deleteUserRemote(person.id);
-        if(mounted)toast(context,'User removed from active accounts.');
+        if(mounted)toast(context,'User permanently deleted. Username is available.');
       }catch(e){
         if(mounted)toast(context,'Unable to delete user: $e');
       }finally{
@@ -245,8 +246,8 @@ class _UsersCenterState extends State<UsersCenter> {
   }
   @override Widget build(BuildContext context) {
     if(!store.isAdmin)return const Center(child:Text('Admin access required.'));
-    final users=store.people.where((p)=>!p.isDeleted &&
-      (p.name+' '+p.username+' '+p.requestedRole).toLowerCase()
+    final users=store.people.where((p)=>(p.name+' '+p.username+' '+p.requestedRole+
+      (p.isDeleted?' removed legacy account':'')).toLowerCase()
         .contains(search.toLowerCase())).toList()
       ..sort((a,b)=>a.name.compareTo(b.name));
     final assigned=store.groups.expand((g)=>g.members.map((m)=>m.personId)).toSet();
@@ -267,13 +268,15 @@ class _UsersCenterState extends State<UsersCenter> {
             style:TextStyle(color:Color(0xFFC5D5E0),height:1.6)),
           const SizedBox(height:15),
           Wrap(spacing:7,runSpacing:7,children:[
-            StatusPill(store.people.where((p)=>!p.isDeleted).length.toString()+' USERS',
+            StatusPill(store.people.length.toString()+' ACCOUNTS',
               tint:Colors.white,background:const Color(0xFF29485E)),
             StatusPill(store.people.where((p)=>p.isActive&&!p.isDeleted).length.toString()+' ACTIVE',
               tint:Colors.white,background:const Color(0xFF25634C)),
             StatusPill(store.people.where((p)=>!p.isDeleted&&!p.isAdmin&&!assigned.contains(p.id))
               .length.toString()+' PENDING',
               tint:Colors.white,background:const Color(0xFF71502D)),
+            StatusPill(store.people.where((p)=>p.isDeleted).length.toString()+' LEGACY REMOVED',
+              tint:Colors.white,background:const Color(0xFF713A3A)),
           ]),
         ])),
       const SizedBox(height:13),
@@ -297,9 +300,11 @@ class _UsersCenterState extends State<UsersCenter> {
                 fontSize:14,fontWeight:FontWeight.w900)),
               Text(person.username,style:const TextStyle(color:cyMuted,fontSize:11))
             ])),
-            StatusPill(person.isActive?'ACTIVE':'DISABLED',
-              tint:person.isActive?const Color(0xFF087D53):const Color(0xFFAF3232),
-              background:person.isActive?const Color(0xFFE4F7E9):const Color(0xFFFFE7E7))
+            StatusPill(person.isDeleted?'REMOVED':person.isActive?'ACTIVE':'DISABLED',
+              tint:person.isActive&&!person.isDeleted
+                ?const Color(0xFF087D53):const Color(0xFFAF3232),
+              background:person.isActive&&!person.isDeleted
+                ?const Color(0xFFE4F7E9):const Color(0xFFFFE7E7))
           ]),
           const SizedBox(height:10),
           Wrap(spacing:6,runSpacing:6,children:[
@@ -319,8 +324,12 @@ class _UsersCenterState extends State<UsersCenter> {
               child:Text('Other administrator accounts are protected. '
                 'Only the corporate admin can change global access.',
                 style:TextStyle(fontSize:11,color:cyMuted,height:1.5))),
-          const Divider(height:23),
-          Row(children:[
+          if(person.isDeleted)const Padding(padding:EdgeInsets.only(top:10),
+            child:InfoBanner('This legacy account still occupies its username. '
+              'Permanently delete it here to release that username.',
+              color:Color(0xFF9F332C))),
+          if(!person.isDeleted)const Divider(height:23),
+          if(!person.isDeleted)Row(children:[
             Expanded(child:OutlinedButton.icon(
               onPressed:busy||production==null||
                 (person.isAdmin&&person.id!=store.currentUserId)
@@ -329,7 +338,7 @@ class _UsersCenterState extends State<UsersCenter> {
               label:const Text('EDIT'))),
             const SizedBox(width:9),
             Expanded(child:FilledButton.tonalIcon(
-              onPressed:busy||production==null||!person.isActive||
+              onPressed:busy||production==null||!person.isActive||person.isDeleted||
                 person.isAdmin?null:()=>assign(person),
               icon:const Icon(Icons.verified_user_outlined,size:16),
               label:const Text('ASSIGN ROLE'))),
@@ -339,7 +348,7 @@ class _UsersCenterState extends State<UsersCenter> {
               onPressed:busy||production==null?null:()=>deletePerson(person),
               icon:const Icon(Icons.delete_outline_rounded,size:17),
               style:TextButton.styleFrom(foregroundColor:const Color(0xFFB82926)),
-              label:const Text('Delete user'))),
+              label:const Text('Permanently delete'))),
         ]))),
     ]);
   }

@@ -13,7 +13,7 @@
 
 | Role | Available operations | Explicit restrictions |
 |---|---|---|
-| Admin | Teams, groups, member assignments, chat, notices, attendance reports, Accounts/payroll, Work Permits, Users & Roles (create, edit, deactivate, delete/archive), group approvals | Cannot self-delete an Admin account; server controls global Admin status |
+| Admin | Teams, groups, member assignments, chat, notices, attendance reports, Accounts/payroll, Work Permits, Users & Roles (create, edit, deactivate, permanently delete non-admin accounts), group approvals | Cannot self-delete or delete another Admin account; server controls global Admin status |
 | Supervisor | Chat assigned groups, publish verified Work Permit attendance with per-worker hours/OT, create work notices, review group complaints | No global Admin Users or payroll; attendance rights granted only in assigned Supervisor groups |
 | Engineer | Chat, create group engineering complaints, view work notices, independently approve current attendance in their assigned Engineer groups | Cannot approve their own attendance or another group's records; no Supervisor attendance publishing by Engineer role alone |
 | Member | Assigned team/group chat, relevant notices, view records according to existing permissions | No users/payroll/approvals/attendance publish privileges |

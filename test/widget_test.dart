@@ -613,7 +613,7 @@ void main(){
     expect(Person.fromJson(person.toJson()).isDeleted,isTrue);
   });
 
-  testWidgets('Admin users screen hides deleted users from editable directory',(tester)async{
+  testWidgets('Admin users screen offers cleanup for legacy removed accounts',(tester)async{
     final store=AppStore();
     await store.initialize();store.enter(username:'admin');
     store.people.add(Person(id:'archived-qa',name:'Archived QA Worker',
@@ -622,8 +622,9 @@ void main(){
       home:Scaffold(body:UsersCenter(store:store))));
     await tester.pumpAndSettle();
     expect(find.text('One workforce.\nReal permissions.'),findsOneWidget);
-    expect(find.text('Archived QA Worker'),findsNothing);
-    expect(find.text('Delete user'),findsWidgets);
+    expect(find.text('Archived QA Worker'),findsOneWidget);
+    expect(find.textContaining('This legacy account still occupies its username.'),findsOneWidget);
+    expect(find.text('Permanently delete'),findsWidgets);
   });
 
   testWidgets('non-admin worker cannot open user management',(tester)async{
