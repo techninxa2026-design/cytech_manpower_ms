@@ -8,6 +8,7 @@ import '../core/inventory_models.dart';
 import '../core/manpower_api.dart';
 import '../core/production_app_store.dart';
 import 'inventory_item_editor.dart';
+import 'inventory_supplier_directory.dart';
 
 class InventoryCenter extends StatefulWidget {
   const InventoryCenter({super.key, required this.store});
@@ -82,6 +83,16 @@ class _InventoryCenterState extends State<InventoryCenter> {
       builder: (_) => InventoryItemEditor(store: widget.store, item: item),
     ));
     if (saved == true) await _load(quiet: true);
+  }
+
+  Future<void> _openSuppliers() async {
+    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => InventorySupplierDirectoryPage(
+        store: widget.store,
+        onInventoryChanged: () => _load(quiet: true),
+      ),
+    ));
+    if (changed == true) await _load(quiet: true);
   }
 
   Future<void> _changeStock(InventoryItem item, _StockAction action) async {
@@ -326,6 +337,7 @@ class _InventoryCenterState extends State<InventoryCenter> {
             units: activeItems.fold<int>(0, (sum, item) => sum + item.quantityOnHand),
             openIssues: _issues.length,
             onAdd: () => _editItem(),
+            onSuppliers: _openSuppliers,
           ),
           const SizedBox(height: 17),
           TextField(
@@ -449,12 +461,14 @@ class _InventoryOverview extends StatelessWidget {
     required this.units,
     required this.openIssues,
     required this.onAdd,
+    required this.onSuppliers,
   });
 
   final int itemCount;
   final int units;
   final int openIssues;
   final VoidCallback onAdd;
+  final VoidCallback onSuppliers;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -485,9 +499,8 @@ class _InventoryOverview extends StatelessWidget {
               _InventoryMetric(value: '$openIssues', label: 'TO RECONCILE'),
             ]),
             const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
+            Row(children: [
+              Expanded(child: FilledButton.icon(
                 onPressed: onAdd,
                 style: FilledButton.styleFrom(
                   backgroundColor: cyOrange,
@@ -496,8 +509,19 @@ class _InventoryOverview extends StatelessWidget {
                 ),
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Add product'),
-              ),
-            ),
+              )),
+              const SizedBox(width: 9),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: onSuppliers,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFF8196A8)),
+                  alignment: Alignment.center,
+                ),
+                icon: const Icon(Icons.storefront_outlined, size: 18),
+                label: const Text('Suppliers'),
+              )),
+            ]),
           ],
         ),
       );
@@ -639,6 +663,16 @@ class _InventoryItemCard extends StatelessWidget {
                     foregroundColor: const Color(0xFF235C79),
                     padding: const EdgeInsets.symmetric(horizontal: 5)),
               ),
+          ]),
+          const SizedBox(height: 7),
+          Row(children: [
+            const Icon(Icons.payments_outlined, size: 15, color: cyMuted),
+            const SizedBox(width: 5),
+            const Text('Unit price', style: TextStyle(
+                color: cyMuted, fontSize: 10, fontWeight: FontWeight.w700)),
+            const Spacer(),
+            Text(formatInventoryBdt(item.unitPrice), style: const TextStyle(
+                color: cyNavy, fontSize: 11, fontWeight: FontWeight.w900)),
           ]),
           if (!item.isArchived) ...[
             const SizedBox(height: 11),

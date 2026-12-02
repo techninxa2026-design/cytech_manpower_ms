@@ -499,6 +499,71 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
             .toList();
       });
 
+  Future<List<InventorySupplier>> loadInventorySuppliers({
+    String query = '',
+    String stockFilter = 'all',
+    int take = 300,
+  }) => _inventoryCall(() async {
+        final path = StringBuffer(
+            '/inventory/suppliers?stock=${Uri.encodeQueryComponent(stockFilter)}&take=${take.clamp(1, 500)}');
+        if (query.trim().isNotEmpty) {
+          path.write('&q=${Uri.encodeQueryComponent(query.trim())}');
+        }
+        final result = Map<String, dynamic>.from(
+            await api.request('GET', path.toString()) as Map);
+        return (result['suppliers'] as List? ?? [])
+            .map((entry) => InventorySupplier.fromJson(
+                Map<String, dynamic>.from(entry as Map)))
+            .toList();
+      });
+
+  Future<InventorySupplierDetail> loadInventorySupplier({
+    required String id,
+    String query = '',
+    String productFilter = 'active',
+    int take = 500,
+  }) => _inventoryCall(() async {
+        final path = StringBuffer(
+            '/inventory/suppliers/${Uri.encodeComponent(id)}?filter=${Uri.encodeQueryComponent(productFilter)}&take=${take.clamp(1, 500)}');
+        if (query.trim().isNotEmpty) {
+          path.write('&q=${Uri.encodeQueryComponent(query.trim())}');
+        }
+        return InventorySupplierDetail.fromJson(Map<String, dynamic>.from(
+            await api.request('GET', path.toString()) as Map));
+      });
+
+  Future<InventorySupplier> createInventorySupplier({
+    required String name,
+    required String address,
+  }) => _inventoryCall(() async => InventorySupplier.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'POST',
+          '/inventory/suppliers',
+          body: {'name': name.trim(), 'address': address.trim()},
+        ) as Map),
+      ));
+
+  Future<InventorySupplier> updateInventorySupplier({
+    required InventorySupplier supplier,
+    required String name,
+    required String address,
+  }) => _inventoryCall(() async => InventorySupplier.fromJson(
+        Map<String, dynamic>.from(await api.request(
+          'PUT',
+          '/inventory/suppliers/${Uri.encodeComponent(supplier.id)}',
+          body: {
+            'name': name.trim(),
+            'address': address.trim(),
+            'rowVersion': supplier.rowVersion,
+          },
+        ) as Map),
+      ));
+
+  Future<void> deleteInventorySupplier(String id) => _inventoryCall(() async {
+        await api.request(
+            'DELETE', '/inventory/suppliers/${Uri.encodeComponent(id)}');
+      });
+
   Future<InventoryItem> loadInventoryItem(String id) => _inventoryCall(
       () async => InventoryItem.fromJson(Map<String, dynamic>.from(
           await api.request('GET', '/inventory/items/$id') as Map)));
@@ -531,21 +596,28 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     required String name,
     required String shopName,
     required String shopAddress,
+    required String unitPrice,
     required int initialQuantity,
     required String photoPath,
+    String? supplierId,
     String? businessCardPath,
   }) => _inventoryCall(() async {
         final files = <String, String>{'photo': photoPath};
         if (businessCardPath != null) files['businessCard'] = businessCardPath;
+        final fields = <String, String>{
+          'name': name.trim(),
+          'shopName': shopName.trim(),
+          'shopAddress': shopAddress.trim(),
+          'unitPrice': unitPrice.trim(),
+          'initialQuantity': initialQuantity.toString(),
+        };
+        if (supplierId != null && supplierId.isNotEmpty) {
+          fields['supplierId'] = supplierId;
+        }
         final result = Map<String, dynamic>.from(await api.multipartRequest(
           'POST',
           '/inventory/items',
-          {
-            'name': name.trim(),
-            'shopName': shopName.trim(),
-            'shopAddress': shopAddress.trim(),
-            'initialQuantity': initialQuantity.toString(),
-          },
+          fields,
           files: files,
         ) as Map);
         return InventoryItem.fromJson(result);
@@ -557,6 +629,8 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     required String name,
     required String shopName,
     required String shopAddress,
+    required String unitPrice,
+    String? supplierId,
     String? photoPath,
     String? businessCardPath,
     bool removeBusinessCard = false,
@@ -564,16 +638,21 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         final files = <String, String>{};
         if (photoPath != null) files['photo'] = photoPath;
         if (businessCardPath != null) files['businessCard'] = businessCardPath;
+        final fields = <String, String>{
+          'name': name.trim(),
+          'shopName': shopName.trim(),
+          'shopAddress': shopAddress.trim(),
+          'unitPrice': unitPrice.trim(),
+          'rowVersion': rowVersion,
+          'removeBusinessCard': removeBusinessCard.toString(),
+        };
+        if (supplierId != null && supplierId.isNotEmpty) {
+          fields['supplierId'] = supplierId;
+        }
         final result = Map<String, dynamic>.from(await api.multipartRequest(
           'PUT',
           '/inventory/items/${item.id}',
-          {
-            'name': name.trim(),
-            'shopName': shopName.trim(),
-            'shopAddress': shopAddress.trim(),
-            'rowVersion': rowVersion,
-            'removeBusinessCard': removeBusinessCard.toString(),
-          },
+          fields,
           files: files,
         ) as Map);
         return InventoryItem.fromJson(result);
