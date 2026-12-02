@@ -53,9 +53,15 @@ class _EntryFlowState extends State<EntryFlow>{
       FocusManager.instance.primaryFocus?.unfocus();
       setState(()=>submitting=true);
       try{
-        await (widget.store as ProductionAppStore).authenticate(
+        final message = await (widget.store as ProductionAppStore).authenticate(
           username:username.text,password:password.text,
           name:fullName.text,requestedRole:requestedRole,registering:register);
+        if(register && mounted){
+          password.clear();
+          confirmation.clear();
+          setState(()=>step='login');
+          toast(context,message??'Account request sent. You can sign in after an administrator assigns your access.');
+        }
       }catch(e){
         final message=e is ManpowerApiException
           ?e.message:'Unable to connect to Cytech. Check your connection and try again.';
