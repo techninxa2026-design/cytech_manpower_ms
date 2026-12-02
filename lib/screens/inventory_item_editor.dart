@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -25,7 +26,11 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
   late final TextEditingController _name;
   late final TextEditingController _shopName;
   late final TextEditingController _shopAddress;
+  late final TextEditingController _unitPrice;
   late final TextEditingController _openingQuantity;
+  List<InventorySupplier> _suppliers = [];
+  String? _selectedSupplierId;
+  bool _loadingSuppliers = false;
   late String? _rowVersion = widget.item?.rowVersion;
   Future<List<int>>? _existingPhoto;
   Future<List<int>>? _existingBusinessCard;
@@ -46,7 +51,9 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
     _name = TextEditingController(text: item?.name ?? '');
     _shopName = TextEditingController(text: item?.shopName ?? '');
     _shopAddress = TextEditingController(text: item?.shopAddress ?? '');
+    _unitPrice = TextEditingController(text: item?.unitPrice ?? '');
     _openingQuantity = TextEditingController(text: '0');
+    unawaited(_loadSuppliers());
     if (item != null) {
       _existingPhoto = widget.store.loadInventoryPhoto(item.id);
       if (item.businessCardUrl != null) {
@@ -60,8 +67,30 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
     _name.dispose();
     _shopName.dispose();
     _shopAddress.dispose();
+    _unitPrice.dispose();
     _openingQuantity.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSuppliers() async {
+    if (mounted) setState(() => _loadingSuppliers = true);
+    try {
+      final suppliers = await widget.store.loadInventorySuppliers(take: 500);
+      if (!mounted) return;
+      final itemSupplierId = widget.item?.supplierId;
+      final match = itemSupplierId == null
+          ? suppliers.where((supplier) =>
+              supplier.name.toLowerCase() == _shopName.text.trim().toLowerCase() &&
+              supplier.address.toLowerCase() == _shopAddress.text.trim().toLowerCase())
+          : suppliers.where((supplier) => supplier.id == itemSupplierId);
+      setState(() {
+        _suppliers = suppliers;
+        _selectedSupplierId = match.isEmpty ? null : match.first.id;
+        _loadingSuppliers = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingSuppliers = false);
+    }
   }
 
   Future<void> _pickImage({required bool businessCard}) async {
@@ -110,6 +139,8 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
           name: _name.text,
           shopName: _shopName.text,
           shopAddress: _shopAddress.text,
+          unitPrice: _unitPrice.text,
+          supplierId: _selectedSupplierId,
           photoPath: _photo?.path,
           businessCardPath: _businessCard?.path,
           removeBusinessCard: _removeBusinessCard,
@@ -121,6 +152,8 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
           name: _name.text,
           shopName: _shopName.text,
           shopAddress: _shopAddress.text,
+          unitPrice: _unitPrice.text,
+          supplierId: _selectedSupplierId,
           initialQuantity: int.parse(_openingQuantity.text),
           photoPath: _photo!.path,
           businessCardPath: _businessCard?.path,
@@ -234,36 +267,112 @@ class _InventoryItemEditorState extends State<InventoryItemEditor> {
                     color: cyNavy,
                   ),
                 ],
-                const SectionTitle('Source shop'),
+                TextFormField(
+                  controller: _unitPrice,
+                  enabled: !_saving,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(
+                    RegExp(r'^\d{0,16}(?:\.\d{0,2})?'))],
+                  decoration: const InputDecoration(
+                    labelText: 'Unit purchase price (BDT)',
+                    hintText: '0.00',
+                    prefixIcon: Icon(Icons.payments_outlined),
+                    helperText: 'Price for one unit. Enter up to two decimal places.',
+                  ),
+                  validator: (value) {
+                    final text = value?.trim() ?? '';
+                    if (text.isEmpty) return 'Enter the unit purchase price.';
+                    final amount = num.tryParse(text);
+                    if (amount == null || amount < 0 ||
+                        !RegExp(r'^\d{1,16}(?:\.\d{1,2})?$').hasMatch(text)) {
+                      return 'Enter a valid non-negative BDT price with up to 2 decimals.';
+                    }
+                    return null;
+                  },
+                ),
+                const SectionTitle('Supplier'),
+                if (_loadingSuppliers)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
+                if (_suppliers.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    value: _selectedSupplierId ?? '',
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Use a saved supplier',
+                      prefixIcon: Icon(Icons.storefront_outlined),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('Enter a new supplier'),
+                      ),
+                      for (final supplier in _suppliers)
+                        DropdownMenuItem(
+                          value: supplier.id,
+                          child: Text(supplier.name, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: _saving ? null : (id) {
+                      InventorySupplier? supplier;
+                      for (final item in _suppliers) {
+                        if (item.id == id) {
+                          supplier = item;
+                          break;
+                        }
+                      }
+                      setState(() {
+                        _selectedSupplierId = supplier?.id;
+                        if (supplier != null) {
+                          _shopName.text = supplier.name;
+                          _shopAddress.text = supplier.address;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 TextFormField(
                   controller: _shopName,
                   enabled: !_saving,
                   textCapitalization: TextCapitalization.words,
                   maxLength: 160,
+                  onChanged: (_) {
+                    if (_selectedSupplierId != null) {
+                      setState(() => _selectedSupplierId = null);
+                    }
+                  },
                   decoration: const InputDecoration(
-                    labelText: 'Shop or supplier name',
+                    labelText: 'Supplier or shop name',
                     hintText: 'Where the product was sourced',
                     prefixIcon: Icon(Icons.storefront_outlined),
                   ),
                   validator: (value) => (value?.trim().length ?? 0) < 2
-                      ? 'Enter the shop or supplier name.' : null,
+                      ? 'Enter the supplier name.' : null,
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: _shopAddress,
                   enabled: !_saving,
                   textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) {
+                    if (_selectedSupplierId != null) {
+                      setState(() => _selectedSupplierId = null);
+                    }
+                  },
                   minLines: 2,
                   maxLines: 3,
                   maxLength: 500,
                   decoration: const InputDecoration(
-                    labelText: 'Shop address',
+                    labelText: 'Supplier address',
                     hintText: 'Enter the location or full address',
                     alignLabelWithHint: true,
                     prefixIcon: Icon(Icons.location_on_outlined),
                   ),
                   validator: (value) => (value?.trim().length ?? 0) < 3
-                      ? 'Enter the shop address.' : null,
+                      ? 'Enter the supplier address.' : null,
                 ),
                 const SectionTitle('Product photo'),
                 _PhotoSelector(

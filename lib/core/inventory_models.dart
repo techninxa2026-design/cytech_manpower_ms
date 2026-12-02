@@ -6,6 +6,8 @@ class InventoryItem {
     required this.name,
     required this.shopName,
     required this.shopAddress,
+    this.supplierId,
+    this.unitPrice,
     required this.quantityOnHand,
     required this.isArchived,
     required this.rowVersion,
@@ -19,6 +21,9 @@ class InventoryItem {
   final String name;
   final String shopName;
   final String shopAddress;
+  final String? supplierId;
+  /// Kept as a string so BDT decimal input survives the API round-trip exactly.
+  final String? unitPrice;
   final int quantityOnHand;
   final bool isArchived;
   final String rowVersion;
@@ -30,8 +35,10 @@ class InventoryItem {
   factory InventoryItem.fromJson(Map<String, dynamic> json) => InventoryItem(
         id: json['id'] as String,
         name: (json['name'] ?? '').toString(),
-        shopName: (json['shopName'] ?? '').toString(),
-        shopAddress: (json['shopAddress'] ?? '').toString(),
+        shopName: (json['supplierName'] ?? json['shopName'] ?? '').toString(),
+        shopAddress: (json['supplierAddress'] ?? json['shopAddress'] ?? '').toString(),
+        supplierId: json['supplierId']?.toString(),
+        unitPrice: json['unitPrice']?.toString(),
         quantityOnHand: (json['quantityOnHand'] as num?)?.toInt() ?? 0,
         isArchived: json['isArchived'] == true,
         rowVersion: (json['rowVersion'] ?? '').toString(),
@@ -40,6 +47,90 @@ class InventoryItem {
         photoUrl: json['photoUrl'] as String?,
         businessCardUrl: json['businessCardUrl'] as String?,
       );
+}
+
+class InventorySupplier {
+  const InventorySupplier({
+    required this.id,
+    required this.name,
+    required this.address,
+    this.productCount = 0,
+    this.activeProductCount = 0,
+    this.inStockProductCount = 0,
+    this.outOfStockProductCount = 0,
+    this.archivedProductCount = 0,
+    this.unpricedProductCount = 0,
+    this.unitsOnHand = 0,
+    this.estimatedStockValue = '0',
+    this.rowVersion = '',
+  });
+
+  final String id;
+  final String name;
+  final String address;
+  final int productCount;
+  final int activeProductCount;
+  final int inStockProductCount;
+  final int outOfStockProductCount;
+  final int archivedProductCount;
+  final int unpricedProductCount;
+  final int unitsOnHand;
+  final String estimatedStockValue;
+  final String rowVersion;
+
+  factory InventorySupplier.fromJson(Map<String, dynamic> json) =>
+      InventorySupplier(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        address: (json['address'] ?? '').toString(),
+        productCount: (json['productCount'] as num?)?.toInt() ?? 0,
+        activeProductCount: (json['activeProductCount'] as num?)?.toInt() ?? 0,
+        inStockProductCount: (json['inStockProductCount'] as num?)?.toInt() ?? 0,
+        outOfStockProductCount:
+            (json['outOfStockProductCount'] as num?)?.toInt() ?? 0,
+        archivedProductCount:
+            (json['archivedProductCount'] as num?)?.toInt() ?? 0,
+        unpricedProductCount:
+            (json['unpricedProductCount'] as num?)?.toInt() ?? 0,
+        unitsOnHand: (json['unitsOnHand'] as num?)?.toInt() ?? 0,
+        estimatedStockValue:
+            (json['estimatedStockValue'] ?? json['inventoryValue'] ?? '0').toString(),
+        rowVersion: (json['rowVersion'] ?? '').toString(),
+      );
+}
+
+class InventorySupplierDetail {
+  const InventorySupplierDetail({required this.supplier, required this.items});
+
+  final InventorySupplier supplier;
+  final List<InventoryItem> items;
+
+  factory InventorySupplierDetail.fromJson(Map<String, dynamic> json) =>
+      InventorySupplierDetail(
+        supplier: InventorySupplier.fromJson({
+          ...Map<String, dynamic>.from(json['profile'] as Map),
+          ...Map<String, dynamic>.from(json['supplier'] as Map),
+        }),
+        items: (json['items'] as List? ?? [])
+            .map((item) => InventoryItem.fromJson(
+                Map<String, dynamic>.from(item as Map)))
+            .toList(),
+      );
+}
+
+String formatInventoryBdt(Object? value) {
+  if (value == null || value.toString().trim().isEmpty) return 'Not recorded';
+  final amount = num.tryParse(value.toString());
+  if (amount == null) return '${value.toString()} BDT';
+  final fixed = amount.toStringAsFixed(2).split('.');
+  final digits = fixed.first;
+  final grouped = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    grouped.write(digits[i]);
+    final remaining = digits.length - i - 1;
+    if (remaining > 0 && remaining % 3 == 0) grouped.write(',');
+  }
+  return '${grouped.toString()}.${fixed.last} BDT';
 }
 
 class InventoryMovement {
