@@ -44,6 +44,13 @@ class _EntryFlowState extends State<EntryFlow>{
     if(registering&&value.length>128)return 'Use no more than 128 characters.';
     return null;
   }
+  void _openRegistration(){
+    // A login name can be retained or suggested by Android autofill.
+    // A new account must start with a deliberately chosen username.
+    username.clear();
+    password.clear();
+    setState(()=>step='register');
+  }
   Future<void> _submitAuth(bool register)async{
     if(submitting)return;
     if(widget.store is ProductionAppStore){
@@ -60,8 +67,14 @@ class _EntryFlowState extends State<EntryFlow>{
           toast(context,message??'Account request sent. You can sign in after an administrator assigns your access.');
         }
       }catch(e){
-        final message=e is ManpowerApiException
-          ?e.message:'Unable to connect to Cytech. Check your connection and try again.';
+        final String message;
+        if(e is ManpowerApiException){
+          message=e.status==409 && register
+            ? '“${username.text.trim()}” is already registered. Sign in or choose a different username.'
+            : e.message;
+        }else{
+          message='Unable to connect to Cytech. Check your connection and try again.';
+        }
         if(mounted)toast(context,message);
       }finally{if(mounted)setState(()=>submitting=false);}
     }else{
@@ -140,7 +153,7 @@ class _EntryFlowState extends State<EntryFlow>{
             style:TextStyle(color:Color(0xFFBDD0DF),height:1.7,fontSize:13)),
           const SizedBox(height:25),
           SizedBox(width:double.infinity,child:FilledButton(
-            onPressed:()=>setState(()=>step='register'),
+            onPressed:_openRegistration,
             child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
               Text('GET STARTED'),SizedBox(width:10),Icon(Icons.arrow_forward_rounded,size:18)
             ]))),
@@ -219,13 +232,14 @@ class _EntryFlowState extends State<EntryFlow>{
               ],
               const FormLabel('Username'),
               TextFormField(key:const Key('auth_username'),controller:username,
-                autofillHints:const [AutofillHints.username],
+                autofillHints:[register?AutofillHints.newUsername:AutofillHints.username],
                 autocorrect:false,enableSuggestions:false,maxLength:80,
                 textInputAction:TextInputAction.next,
                 validator:widget.store is ProductionAppStore
                   ?(value)=>_usernameError(value,registering:register):null,
-                decoration:const InputDecoration(prefixIcon:Icon(Icons.person_outline_rounded),
-                  hintText:'Enter username or email',counterText:'')),
+                decoration:InputDecoration(prefixIcon:const Icon(Icons.person_outline_rounded),
+                  hintText:'Enter username or email',counterText:'',
+                  helperText:register?'Choose a username not used by another account.':null)),
               const FormLabel('Password'),
               TextFormField(key:const Key('auth_password'),controller:password,
                 obscureText:!showPassword,autocorrect:false,enableSuggestions:false,
@@ -257,7 +271,9 @@ class _EntryFlowState extends State<EntryFlow>{
                 crossAxisAlignment:WrapCrossAlignment.center,spacing:2,children:[
                   Text(register?'Already a member?':'New to Cytech?',
                     style:const TextStyle(color:cyMuted,fontSize:12)),
-                  TextButton(onPressed:submitting?null:()=>setState(()=>step=register?'login':'register'),
+                  TextButton(onPressed:submitting?null:register
+                    ?()=>setState(()=>step='login')
+                    :_openRegistration,
                     child:Text(register?'Sign in':'Register'))
                 ])),
             ]))))),
