@@ -78,11 +78,12 @@ class _EntryFlowState extends State<EntryFlow>{
               decoration:BoxDecoration(shape:BoxShape.circle,
                 gradient:RadialGradient(colors:[cyOrange.withValues(alpha:.78),cyOrange.withValues(alpha:.09)])))),
             Transform.rotate(angle:-.10,child:Container(
-               width:251,height:bounds.maxHeight<700?162:145,
+               width:251,
                padding:const EdgeInsets.all(17),
               decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(23),
                 boxShadow:const [BoxShadow(color:Color(0x45000000),blurRadius:28,offset:Offset(0,16))]),
-              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              child:Column(mainAxisSize:MainAxisSize.min,
+                crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Row(children:[
                   const Icon(Icons.groups_2_rounded,color:cyOrange),
                   const SizedBox(width:9),

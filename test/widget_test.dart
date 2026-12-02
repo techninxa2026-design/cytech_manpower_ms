@@ -243,9 +243,13 @@ void main(){
         home:EntryFlow(key:ValueKey('registration-$size'),store:store),
       ));
       await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull,
+        reason:'Welcome screen overflow at $size');
       await tester.ensureVisible(find.text('GET STARTED'));
       await tester.tap(find.text('GET STARTED'));
       await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull,
+        reason:'Registration screen overflow at $size');
       expect(find.byKey(const Key('register_role')),findsOneWidget);
       expect(find.textContaining(RegExp('demo|offline|preview|live api',caseSensitive:false)),
         findsNothing);
@@ -268,6 +272,7 @@ void main(){
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     await tester.pumpWidget(MyApp(store:store));
     await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull,reason:'Admin home overflowed at 360×640');
     for(final persona in [
       ('admin',7),('fahim',6),('ayesha',5),('rafi',5)
     ]){
