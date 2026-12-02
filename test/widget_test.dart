@@ -240,7 +240,7 @@ void main(){
           data:MediaQuery.of(context).copyWith(
             textScaler:TextScaler.linear(size.width<=320?1.15:1.0)),
           child:child!),
-        home:EntryFlow(store:store),
+        home:EntryFlow(key:ValueKey('registration-$size'),store:store),
       ));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('GET STARTED'));
