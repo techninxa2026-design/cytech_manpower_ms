@@ -35,12 +35,12 @@ jobs:
         run: flutter --version
       - name: Get packages
         run: flutter pub get
-      - name: Add Android SDK command-line tools to PATH
+      - name: Locate Android SDK
         shell: bash
         run: |
-          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -z "$sdk_root" ]]; then
-            echo "Android SDK path is not available on this runner." >&2
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "$sdk_root" ]]; then
+            echo "Android SDK was not found at $sdk_root." >&2
             exit 1
           fi
           sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit)"
@@ -48,9 +48,11 @@ jobs:
             echo "Android SDK command-line tools were not found." >&2
             exit 1
           fi
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           echo "$(dirname "$sdkmanager_path")" >> "$GITHUB_PATH"
-      - name: Install Android API 37 for local notifications
-        run: sdkmanager "platforms;android-37"
+      - name: Install Android API 36
+        run: sdkmanager "platforms;android-36"
       - name: Analyze Flutter source
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter tests
