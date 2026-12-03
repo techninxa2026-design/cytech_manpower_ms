@@ -4,7 +4,7 @@ The Android release is built by GitHub Actions from `main` and published as a Gi
 
 ## Signing key
 
-Use the same private upload keystore that signed any previously distributed production APK or that is registered with Play App Signing. Do not create a replacement if an existing key must be preserved. If no production-signed app has ever been distributed, create one key and keep an offline backup; this becomes the signing identity for future direct APK updates.
+Use the same private key that signed any previously distributed direct APK. Do not create a replacement if an existing release key must be preserved. If the app is already distributed through Google Play, verify the Play App Signing certificate before distributing a separate APK; Google-managed app-signing keys cannot be used to sign a matching direct APK. If no production-signed app has ever been distributed, create one dedicated direct-download signing key and keep an offline backup; it becomes the signing identity for future website APK updates.
 
 Create a key only after checking the existing release history:
 
@@ -60,7 +60,7 @@ gh run list --repo techninxa2026-design/cytech_manpower_ms \
   --workflow android-release.yml --limit 1
 ```
 
-Wait for the release job to complete successfully. It verifies the APK signature and publishes both `cytech-manpower.apk` and its `cytech-manpower.apk.sha256` checksum. A tag is published only once; bump `version:` in `pubspec.yaml` before creating a later release.
+Wait for the release job to complete successfully. It verifies the APK signature and publishes both `cytech-manpower.apk` and its `cytech-manpower.apk.sha256` checksum. A tag is published only once; bump both the version name and build number in `pubspec.yaml` (for example, `1.4.3+9`) before creating a later release.
 
 ## Install that release on the Cytech web host
 
