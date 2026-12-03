@@ -1,0 +1,141 @@
+name: Signed Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag matching pubspec.yaml, for example v1.4.2"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate release tag and required signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Use a tag such as v1.4.2." >&2
+            exit 1
+          fi
+          app_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | tr -d "'\"")"
+          app_version="${app_version%%+*}"
+          if [[ "$RELEASE_TAG" != "v$app_version" ]]; then
+            echo "Release tag $RELEASE_TAG must match pubspec version $app_version." >&2
+            exit 1
+          fi
+          for secret_name in ANDROID_UPLOAD_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "Missing GitHub Actions secret: $secret_name" >&2
+              exit 1
+            fi
+          done
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to replace a published APK." >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Locate Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager_path="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          if [[ -z "$sdkmanager_path" ]]; then
+            echo "Android SDK command-line tools were not found." >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "$(dirname "$sdkmanager_path")" >> "$GITHUB_PATH"
+
+      - name: Install Android API 36
+        run: sdkmanager "platforms;android-36"
+
+      - name: Configure private release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p android/keystores
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > android/keystores/cytech-upload.jks
+          test -s android/keystores/cytech-upload.jks
+          {
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'storeFile=../keystores/cytech-upload.jks\n'
+          } > android/key.properties
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Analyze Flutter source
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build signed release APK
+        run: flutter build apk --release
+
+      - name: Verify signature and prepare release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk_signer="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [[ -z "$apk_signer" ]]; then
+            echo "Android apksigner was not found." >&2
+            exit 1
+          fi
+          mkdir -p release-output
+          cp build/app/outputs/flutter-apk/app-release.apk release-output/cytech-manpower.apk
+          "$apk_signer" verify --verbose --print-certs release-output/cytech-manpower.apk
+          (cd release-output && sha256sum cytech-manpower.apk > cytech-manpower.apk.sha256)
+
+      - name: Publish signed APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | tr -d "'\"")"
+          app_version="${app_version%%+*}"
+          gh release create "$RELEASE_TAG" \
+            "release-output/cytech-manpower.apk#cytech-manpower.apk" \
+            "release-output/cytech-manpower.apk.sha256#cytech-manpower.apk.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Cytech Manpower $app_version" \
+            --notes "Signed Android APK for version $app_version. Verify the SHA-256 file before installing. Built from commit $GITHUB_SHA."
