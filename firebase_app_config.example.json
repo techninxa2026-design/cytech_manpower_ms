@@ -1,0 +1,6 @@
+{
+  "CYTECH_FIREBASE_API_KEY": "replace-with-the-Android-app-api-key",
+  "CYTECH_FIREBASE_APP_ID": "replace-with-the-Android-app-id",
+  "CYTECH_FIREBASE_PROJECT_ID": "replace-with-the-Firebase-project-id",
+  "CYTECH_FIREBASE_SENDER_ID": "replace-with-the-Firebase-sender-id"
+}

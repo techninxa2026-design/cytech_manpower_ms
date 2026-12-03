@@ -5,8 +5,10 @@ import 'core/app_store.dart';
 import 'core/production_app_store.dart';
 import 'core/workforce_controller.dart';
 import 'core/cytech_theme.dart';
+import 'core/push_notification_service.dart';
 import 'screens/entry_flow.dart';
 import 'screens/main_shell.dart';
+import 'screens/system_notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +37,13 @@ class _MyAppState extends State<MyApp> {
       Get.delete<WorkforceController>(force: true);
     }
     controller = Get.put(WorkforceController(widget.store), permanent: true);
+    PushNotificationService.instance.setInboxTapHandler(() {
+      if (!widget.store.signedIn) return;
+      Get.to<void>(() => Scaffold(
+        appBar: AppBar(title: const Text('Notifications')),
+        body: SafeArea(child: SystemNotificationsCenter(store: widget.store)),
+      ), routeName: '/push-notifications');
+    });
   }
 
   @override
