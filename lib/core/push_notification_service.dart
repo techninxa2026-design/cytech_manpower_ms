@@ -65,7 +65,7 @@ class PushNotificationService {
 
     try {
       await _local.initialize(
-        const InitializationSettings(
+        settings: const InitializationSettings(
           android: AndroidInitializationSettings('ic_stat_cytech'),
         ),
         onDidReceiveNotificationResponse: (_) => _handleTap(),
