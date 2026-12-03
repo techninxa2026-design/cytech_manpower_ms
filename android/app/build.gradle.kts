@@ -31,7 +31,7 @@ if (releaseBuildRequested) {
 
 android {
     namespace = "com.techninxa.cytech_mms"
-    compileSdk = maxOf(flutter.compileSdkVersion, 37)
+    compileSdk = maxOf(flutter.compileSdkVersion, 36)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
