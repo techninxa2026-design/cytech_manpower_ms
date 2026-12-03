@@ -44,10 +44,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Firebase client configuration is supplied per environment and never
-# committed; see docs/PUSH_NOTIFICATIONS.md.
+# Legacy Dart-define config is ignored; Android client config is tracked in
+# android/app/google-services.json. Keep server credentials and signing keys private.
 /firebase_app_config.json
-/android/app/google-services.json
 
 # Widget Preview related
 .widget_preview/

@@ -264,26 +264,37 @@ void main(){
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });
-  testWidgets('every role workspace screen fits a compact phone',(tester)async{
-    tester.view.devicePixelRatio=1;
-    tester.view.physicalSize=const Size(360,640);
+  testWidgets('every role workspace screen fits a compact phone', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final store=AppStore();await store.initialize();store.enter(username:'admin');
-    await tester.pumpWidget(MyApp(store:store));
+    final store = AppStore();
+    await store.initialize();
+    store.enter(username: 'admin');
+    await tester.pumpWidget(MyApp(store: store));
     await tester.pumpAndSettle();
-    expect(tester.takeException(),isNull,reason:'Admin home overflowed at 360×640');
-    for(final persona in [
-      ('admin',7),('fahim',6),('ayesha',5),('rafi',5)
-    ]){
-      store.demoAs(persona.$1);
+    expect(tester.takeException(), isNull, reason: 'Admin home overflowed at 360×640');
+
+    for (final persona in ['admin', 'fahim', 'ayesha', 'rafi']) {
+      store.demoAs(persona);
       await tester.pumpAndSettle();
-      for(var index=0;index<persona.$2;index++){
-        await tester.tap(find.byKey(Key('dock_$index')));
+      final sectionCount = 5 +
+          (store.isAdmin ? 2 : 0) +
+          (store.hasEngineerRole ? 1 : 0) +
+          1; // Notifications opens the inbox instead of a workspace tab.
+      for (var index = 0; index < sectionCount - 1; index++) {
+        await tester.tap(find.byKey(const Key('dock_all_sections')));
         await tester.pumpAndSettle();
-        final layoutError=tester.takeException();
-        expect(layoutError,isNull,
-          reason:'${persona.$1} workspace tab $index overflowed at 360×640');
+        final section = find.byKey(Key('navigation_sheet_$index'));
+        await tester.ensureVisible(section);
+        await tester.tap(section);
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: '$persona workspace section $index overflowed at 360×640',
+        );
       }
     }
     await tester.pumpWidget(const SizedBox.shrink());
@@ -471,14 +482,40 @@ void main(){
     expect(find.text('VERIFY WORK PERMIT FIRST'),findsOneWidget);
   });
 
-  testWidgets('admin dock has records, member dock does not',(tester)async{
-    final store=AppStore();await store.initialize();store.enter(username:'admin');
-    await tester.pumpWidget(MyApp(store:store));await tester.pumpAndSettle();
-    expect(find.byKey(const Key('dock_5')),findsOneWidget);
-    await tester.tap(find.byKey(const Key('dock_5')));await tester.pumpAndSettle();
-    expect(find.text('Attendance Records'),findsOneWidget);
-    store.demoAs('rafi');await tester.pumpAndSettle();
-    expect(find.byKey(const Key('dock_5')),findsNothing);
+  testWidgets('admin can open records while members do not see them', (tester) async {
+    final store = AppStore();
+    await store.initialize();
+    store.enter(username: 'admin');
+    await tester.pumpWidget(MyApp(store: store));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('dock_all_sections')));
+    await tester.pumpAndSettle();
+    final records = find.byKey(const Key('navigation_sheet_5'));
+    await tester.ensureVisible(records);
+    expect(
+      find.descendant(of: records, matching: find.text('Records')),
+      findsOneWidget,
+    );
+    await tester.tap(records);
+    await tester.pumpAndSettle();
+    expect(find.text('Attendance Records'), findsOneWidget);
+
+    store.demoAs('rafi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dock_all_sections')));
+    await tester.pumpAndSettle();
+    final memberRecords = find.byKey(const Key('navigation_sheet_5'));
+    expect(
+      find.descendant(of: memberRecords, matching: find.text('Records')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: memberRecords, matching: find.text('Notifications')),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    store.dispose();
   });
 
   test('engineer approval is individual, role-scoped, durable and revision-specific',()async{
