@@ -5,19 +5,16 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../firebase_options.dart';
 import 'manpower_api.dart';
 
 /// Android OS notifications for durable, role-targeted Manpower inbox events.
-/// Firebase app values are provided at build time and are intentionally not
-/// committed to the repository.
+/// Firebase Android options are generated from the checked-in client config.
+/// Keep the Firebase Admin service-account credentials private.
 class PushNotificationService {
   PushNotificationService._();
   static final PushNotificationService instance = PushNotificationService._();
 
-  static const _apiKey = String.fromEnvironment('CYTECH_FIREBASE_API_KEY');
-  static const _appId = String.fromEnvironment('CYTECH_FIREBASE_APP_ID');
-  static const _projectId = String.fromEnvironment('CYTECH_FIREBASE_PROJECT_ID');
-  static const _senderId = String.fromEnvironment('CYTECH_FIREBASE_SENDER_ID');
   static const _channelId = 'cytech_manpower_alerts';
   static const _channelName = 'Cytech Manpower alerts';
 
@@ -42,20 +39,8 @@ class PushNotificationService {
 
   Future<void> initialize() async {
     if (_initialized) return;
-    if (!_hasFirebaseOptions) {
-      _initialized = true;
-      return;
-    }
-
     try {
-      await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          apiKey: _apiKey,
-          appId: _appId,
-          messagingSenderId: _senderId,
-          projectId: _projectId,
-        ),
-      );
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.android);
     } catch (error) {
       // ignore: avoid_print
       print('Cytech push initialization is unavailable: $error');
@@ -119,7 +104,7 @@ class PushNotificationService {
 
   Future<void> bindSession(ManpowerApi api) async {
     if (!_initialized) await initialize();
-    if (!_initialized || !_hasFirebaseOptions) return;
+    if (!_initialized) return;
     _api = api;
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(
