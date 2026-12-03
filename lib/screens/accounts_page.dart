@@ -31,8 +31,8 @@ class _AccountsCenterState extends State<AccountsCenter>{
           const Row(children:[
             Icon(Icons.account_balance_rounded,color:cyOrange,size:17),
             SizedBox(width:8),
-            Text('PAYROLL CONTROL CENTER',style:TextStyle(color:cyOrange,
-              letterSpacing:1.3,fontSize:10,fontWeight:FontWeight.w900)),
+            Expanded(child:Text('PAYROLL CONTROL CENTER',style:TextStyle(color:cyOrange,
+              letterSpacing:1.3,fontSize:10,fontWeight:FontWeight.w900))),
             Spacer(),
             Icon(Icons.verified_user_rounded,color:Colors.white54,size:18)
           ]),
