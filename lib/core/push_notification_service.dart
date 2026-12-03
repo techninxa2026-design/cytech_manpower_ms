@@ -24,8 +24,8 @@ class PushNotificationService {
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
   ManpowerApi? _api;
-  String? _latestToken;
-  String? _registeredToken;
+  String? _latestFid;
+  String? _registeredFid;
   String? _registeredBearer;
   bool _initialized = false;
   bool _notificationsAllowed = false;
@@ -91,11 +91,17 @@ class PushNotificationService {
 
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
     FirebaseMessaging.onMessageOpenedApp.listen((_) => _handleTap());
-    FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-      _latestToken = token;
+    FirebaseMessaging.instance.onRegistered.listen((fid) {
+      _latestFid = fid;
       if (_api != null && _notificationsAllowed) {
-        unawaited(_registerToken(token));
+        unawaited(_registerFid(fid));
       }
+    });
+    FirebaseMessaging.instance.onUnregistered.listen((fid) {
+      final api = _api;
+      if (api != null) unawaited(_unregisterFid(api, fid));
+      if (_latestFid == fid) _latestFid = null;
+      if (_registeredFid == fid) _registeredFid = null;
     });
     try {
       final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
@@ -125,9 +131,9 @@ class PushNotificationService {
           settings.authorizationStatus == AuthorizationStatus.authorized ||
           settings.authorizationStatus == AuthorizationStatus.provisional;
       if (!_notificationsAllowed) return;
-      _latestToken = await FirebaseMessaging.instance.getToken();
-      final token = _latestToken;
-      if (token != null && token.isNotEmpty) await _registerToken(token);
+      await FirebaseMessaging.instance.register();
+      final fid = _latestFid;
+      if (fid != null && fid.isNotEmpty) await _registerFid(fid);
       _deliverPendingTap();
     } catch (error) {
       // API sign-in remains successful if notification permission or FCM is
@@ -138,11 +144,11 @@ class PushNotificationService {
   }
 
   Future<void> unregisterSession(ManpowerApi api) async {
-    final token = _latestToken;
+    final fid = _latestFid;
     try {
-      if (token != null && token.isNotEmpty) {
+      if (fid != null && fid.isNotEmpty) {
         await api.request('POST', '/notifications/devices/unregister',
-            body: {'token': token});
+            body: {'fid': fid});
       }
     } catch (error) {
       // Keep logout available during network interruptions. The server also
@@ -152,7 +158,7 @@ class PushNotificationService {
     } finally {
       if (identical(_api, api)) _api = null;
       _notificationsAllowed = false;
-      _registeredToken = null;
+      _registeredFid = null;
       _registeredBearer = null;
     }
   }
@@ -160,24 +166,34 @@ class PushNotificationService {
   void clearSessionBinding(ManpowerApi api) {
     if (identical(_api, api)) _api = null;
     _notificationsAllowed = false;
-    _registeredToken = null;
+    _registeredFid = null;
     _registeredBearer = null;
   }
 
-  Future<void> _registerToken(String token) async {
+  Future<void> _registerFid(String fid) async {
     final api = _api;
     if (api == null || !_notificationsAllowed) return;
     try {
-      if (_registeredToken == token && _registeredBearer == api.token) return;
+      if (_registeredFid == fid && _registeredBearer == api.token) return;
       await api.request('POST', '/notifications/devices',
-          body: {'token': token});
-      _registeredToken = token;
+          body: {'fid': fid});
+      _registeredFid = fid;
       _registeredBearer = api.token;
     } catch (error) {
-      // The app continues to use the SQL inbox. A later token refresh or login
-      // retries device registration without blocking the main workflow.
+      // The app continues to use the SQL inbox. A later FID registration or
+      // login retries device registration without blocking the main workflow.
       // ignore: avoid_print
-      print('Cytech push token sync failed: $error');
+      print('Cytech push installation sync failed: $error');
+    }
+  }
+
+  Future<void> _unregisterFid(ManpowerApi api, String fid) async {
+    try {
+      await api.request('POST', '/notifications/devices/unregister',
+          body: {'fid': fid});
+    } catch (error) {
+      // ignore: avoid_print
+      print('Cytech push installation cleanup failed: $error');
     }
   }
 
@@ -186,10 +202,10 @@ class PushNotificationService {
     if (notification == null) return;
     try {
       await _local.show(
-        _notificationId(message.data['notificationId'] ?? message.messageId),
-        notification.title ?? 'Cytech Manpower',
-        notification.body ?? '',
-        const NotificationDetails(
+        id: _notificationId(message.data['notificationId'] ?? message.messageId),
+        title: notification.title ?? 'Cytech Manpower',
+        body: notification.body ?? '',
+        notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails(
             _channelId,
             _channelName,
