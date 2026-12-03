@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "892370414233",
+    "project_id": "cytech-mms",
+    "storage_bucket": "cytech-mms.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:892370414233:android:69f5daab4afeee410ae608",
+        "android_client_info": {
+          "package_name": "com.techninxa.cytech_mms"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEJSx-FBPNmP7fVvqY8Y_017JFVoXX3FU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
