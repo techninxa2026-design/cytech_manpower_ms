@@ -32,14 +32,14 @@ gh auth status
 base64 -w 0 "$keystore" | gh secret set ANDROID_UPLOAD_KEYSTORE_BASE64 --repo "$repo"
 
 read -r -s -p "Keystore password: " store_password </dev/tty
-printf '\\n'
+printf '\n'
 printf '%s' "$store_password" | gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$repo"
 unset store_password
 
 printf '%s' "cytech-upload" | gh secret set ANDROID_KEY_ALIAS --repo "$repo"
 
 read -r -s -p "Key password: " key_password </dev/tty
-printf '\\n'
+printf '\n'
 printf '%s' "$key_password" | gh secret set ANDROID_KEY_PASSWORD --repo "$repo"
 unset key_password
 ```
@@ -107,7 +107,7 @@ curl -fsSL --retry 5 --retry-connrefused \
   https://cytechbd.com/download-app \
   -o "$tmp_dir/live.apk"
 cmp "$tmp_dir/cytech-manpower.apk" "$tmp_dir/live.apk"
-printf 'Live APK verified: https://cytechbd.com/download-app\\n'
+printf 'Live APK verified: https://cytechbd.com/download-app\n'
 ```
 
 The final byte-for-byte check must pass before treating the public download as updated. If it fails, do not distribute the link; inspect the MVC download route and container volume path.
