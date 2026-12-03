@@ -44,5 +44,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Firebase client configuration is supplied per environment and never
+# committed; see docs/PUSH_NOTIFICATIONS.md.
+/firebase_app_config.json
+/android/app/google-services.json
+
 # Widget Preview related
 .widget_preview/

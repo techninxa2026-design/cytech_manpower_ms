@@ -10,6 +10,7 @@ import 'app_store.dart';
 import 'inventory_models.dart';
 import 'manpower_api.dart';
 import 'permit_evidence.dart';
+import 'push_notification_service.dart';
 
 class WorkerRateEntry {
   const WorkerRateEntry({
@@ -83,12 +84,14 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   @override
   Future<void> initialize() async {
     WidgetsBinding.instance.addObserver(this);
+    await PushNotificationService.instance.initialize();
     try {
       api.token = await _secure.read(key: _key);
       if (api.token != null) {
         await refresh();
         signedIn = true;
         _startPolling();
+        unawaited(PushNotificationService.instance.bindSession(api));
       }
     } on ManpowerApiException catch (e) {
       if (e.status == 401) {
@@ -142,6 +145,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       signedIn = true;
       storageError = null;
       _startPolling();
+      unawaited(PushNotificationService.instance.bindSession(api));
       notifyListeners();
     } catch (e) {
       await _clearSession();
@@ -155,6 +159,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     if(state==AppLifecycleState.resumed && signedIn){
       _startPolling();
       unawaited(_quietRefresh());
+      unawaited(PushNotificationService.instance.bindSession(api));
     }else if(state!=AppLifecycleState.resumed){
       _poll?.cancel();
     }
@@ -189,6 +194,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   Future<void> _clearSession() async {
     _sessionGeneration++;
     _poll?.cancel();
+    PushNotificationService.instance.clearSessionBinding(api);
     await _secure.delete(key: _key);
     api.token = null;
     signedIn = false;
@@ -209,6 +215,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     notifyListeners();
   }
   Future<void> logout() async {
+    await PushNotificationService.instance.unregisterSession(api);
     try { await api.request('POST', '/auth/logout'); }
     finally { await _clearSession(); }
   }

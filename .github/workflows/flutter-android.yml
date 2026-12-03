@@ -35,6 +35,8 @@ jobs:
         run: flutter --version
       - name: Get packages
         run: flutter pub get
+      - name: Install Android API 37 for local notifications
+        run: sdkmanager "platforms;android-37"
       - name: Analyze Flutter source
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter tests
