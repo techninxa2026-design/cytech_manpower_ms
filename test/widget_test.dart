@@ -493,7 +493,10 @@ void main(){
     await tester.pumpAndSettle();
     final records = find.byKey(const Key('navigation_sheet_5'));
     await tester.ensureVisible(records);
-    expect(find.text('Records'), findsOneWidget);
+    expect(
+      find.descendant(of: records, matching: find.text('Records')),
+      findsOneWidget,
+    );
     await tester.tap(records);
     await tester.pumpAndSettle();
     expect(find.text('Attendance Records'), findsOneWidget);
@@ -502,8 +505,15 @@ void main(){
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dock_all_sections')));
     await tester.pumpAndSettle();
-    expect(find.text('Records'), findsNothing);
-    expect(find.text('Notifications'), findsOneWidget);
+    final memberRecords = find.byKey(const Key('navigation_sheet_5'));
+    expect(
+      find.descendant(of: memberRecords, matching: find.text('Records')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: memberRecords, matching: find.text('Notifications')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     store.dispose();
   });
