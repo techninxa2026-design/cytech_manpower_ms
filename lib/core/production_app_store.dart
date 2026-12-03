@@ -11,6 +11,60 @@ import 'inventory_models.dart';
 import 'manpower_api.dart';
 import 'permit_evidence.dart';
 
+class WorkerRateEntry {
+  const WorkerRateEntry({
+    required this.id,
+    required this.name,
+    required this.username,
+    required this.role,
+    required this.hourlyRate,
+    required this.isActive,
+    required this.company,
+  });
+
+  final String id;
+  final String name;
+  final String username;
+  final String role;
+  final double? hourlyRate;
+  final bool isActive;
+  final String company;
+
+  factory WorkerRateEntry.fromJson(Map<String, dynamic> json) =>
+      WorkerRateEntry(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? 'Unnamed worker',
+        username: json['username']?.toString() ?? '',
+        role: json['role']?.toString().toLowerCase() ?? 'member',
+        hourlyRate: (json['hourlyRate'] as num?)?.toDouble(),
+        isActive: json['isActive'] != false,
+        company: json['company']?.toString() ?? 'Not assigned yet',
+      );
+}
+
+class WorkerRateDirectory {
+  const WorkerRateDirectory({
+    required this.workers,
+    required this.rateUnit,
+    required this.effectivePolicy,
+  });
+
+  final List<WorkerRateEntry> workers;
+  final String rateUnit;
+  final String effectivePolicy;
+
+  factory WorkerRateDirectory.fromJson(Map<String, dynamic> json) =>
+      WorkerRateDirectory(
+        workers: (json['workers'] as List? ?? const [])
+            .map((item) => WorkerRateEntry.fromJson(
+                Map<String, dynamic>.from(item as Map)))
+            .toList(growable: false),
+        rateUnit: json['rateUnit']?.toString() ?? 'BDT/hour',
+        effectivePolicy: json['effectivePolicy']?.toString() ??
+            'Rate changes apply to future attendance. Existing attendance keeps its saved rate snapshot.',
+      );
+}
+
 /// Production-only store. Existing AppStore remains a test fixture for the UI
 /// widget tests; the Android entry point instantiates this SQL-backed store.
 /// Server permissions are authoritative; no local demo/persona switching.
@@ -527,6 +581,32 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     if(!isAdmin)throw StateError('Administrator access required.');
     if(id==currentUserId)throw StateError('You cannot delete your own account.');
     await _submit(() => api.request('DELETE','/users/$id'));
+  }
+
+  /// Reads the same admin-only paid-worker directory used by the MVC page.
+  Future<WorkerRateDirectory> loadWorkerRates() async {
+    if (!isAdmin) throw StateError('Administrator access required.');
+    final response = Map<String, dynamic>.from(
+        await api.request('GET', '/admin/worker-rates') as Map);
+    return WorkerRateDirectory.fromJson(response);
+  }
+
+  /// Changes only MmPeople.HourlyRate through the shared web/API endpoint.
+  /// The server preserves historical attendance rate snapshots.
+  Future<double> updateWorkerRateRemote({
+    required String workerId,
+    required double hourlyRate,
+  }) async {
+    if (!isAdmin) throw StateError('Administrator access required.');
+    if (!hourlyRate.isFinite || hourlyRate < 0 || hourlyRate > 1000000 ||
+        (hourlyRate * 100 - (hourlyRate * 100).round()).abs() > 0.000001) {
+      throw ArgumentError(
+          'Enter a rate from 0 to 1,000,000 BDT with up to two decimal places.');
+    }
+    final response = Map<String, dynamic>.from(await _submit(() => api.request(
+        'PUT', '/admin/worker-rates/${Uri.encodeComponent(workerId)}',
+        body: {'hourlyRate': hourlyRate})) as Map);
+    return (response['hourlyRate'] as num?)?.toDouble() ?? hourlyRate;
   }
 
   Future<void> assignUserRemote({

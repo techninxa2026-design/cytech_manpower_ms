@@ -39,7 +39,7 @@ class WorkforceController extends GetxController {
     final changedScope = _navigationScope != currentScope;
     _navigationScope = currentScope;
     signedIn.value = store.signedIn;
-    // E.g. Admin tab 5 is Records, but Engineer tab 5 is Approvals.
+    // The same tab index maps to different admin and engineer destinations.
     // Never preserve that index across a session or permission change.
     if (changedScope) {
       activeTab.value = 0;
@@ -52,7 +52,7 @@ class WorkforceController extends GetxController {
   }
 
   int get visibleTabs => store.isAdmin
-      ? (store is ProductionAppStore ? 8 : 7)
+      ? (store is ProductionAppStore ? 9 : 7)
       : store.hasEngineerRole ? 6 : 5;
 
   void goToTab(int index) {

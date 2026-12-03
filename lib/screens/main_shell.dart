@@ -13,6 +13,7 @@ import 'attendance_records.dart';
 import 'engineer_approvals.dart';
 import 'inventory_center.dart';
 import 'system_notifications.dart';
+import 'worker_rates_page.dart';
 
 void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -78,6 +79,8 @@ class _MainShellState extends State<MainShell>{
       ('Inventory',Icons.inventory_2_rounded),
     if(store.isAdmin)('Records',Icons.fact_check_rounded),
     if(store.isAdmin)('Users',Icons.manage_accounts_rounded),
+    if(store is ProductionAppStore && store.isAdmin)
+      ('Worker Rates',Icons.payments_outlined),
     if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
     ('Notifications',Icons.notifications_rounded),
   ];
@@ -141,6 +144,7 @@ class _MainShellState extends State<MainShell>{
       if(store is ProductionAppStore && store.isAdmin)'Inventory',
       if(store.isAdmin)'Attendance Records',
       if(store.isAdmin)'Users & Roles',
+      if(store is ProductionAppStore && store.isAdmin)'Worker Rates',
       if(store.hasEngineerRole)'Approvals'];
     final pending=store.engineerPendingAttendance.length;
     final activeTab=tab>=titles.length?0:tab;
@@ -188,6 +192,8 @@ class _MainShellState extends State<MainShell>{
             InventoryCenter(store:store as ProductionAppStore),
           if(store.isAdmin)AttendanceRecordsCenter(store:store),
           if(store.isAdmin)UsersCenter(store:store),
+          if(store is ProductionAppStore && store.isAdmin)
+            WorkerRatesPage(store:store as ProductionAppStore),
           if(store.hasEngineerRole)EngineerApprovalsCenter(key:ValueKey(store.currentUserId),store:store),
         ])),
       ])),
