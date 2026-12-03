@@ -21,10 +21,10 @@ flutter build apk --debug --dart-define-from-file=firebase_app_config.json
 
 For a signed release, use the same `--dart-define-from-file=firebase_app_config.json` option with the existing release build command. The upload keystore remains a separate private file. CI intentionally builds without this local config, so its debug APK is not push-configured.
 
-The app asks for notification permission after a successful sign-in, registers the current Android device token with the authenticated Manpower API, and unregisters it on logout. Server-generated notices and role-targeted activity events from either the MVC site or Android API are delivered to the stored recipients' app devices. Chat messages remain in the group conversation and do not create duplicate system alerts.
+The app asks for notification permission after a successful sign-in, registers the Firebase Installation ID (FID) with the authenticated Manpower API, and removes that account's device registration on logout. Server-generated notices and role-targeted activity events from either the MVC site or Android API are delivered to the stored recipients' app devices. Chat messages remain in the group conversation and do not create duplicate system alerts.
 
 ## Device behavior
 
 Push delivery requires Android 7.0+ with Google Play services, network access to FCM, a provisioned Firebase project on both client and server, and the user's notification permission. Android 13+ explicitly asks for notification permission. If the app is force-stopped from Android Settings, Android blocks delivery until the app is opened again. The current repository has an Android target; Huawei devices without Google Play services need a separate Huawei Push Kit integration.
 
-When the Firebase client config is missing, the app still signs in and reads the SQL inbox, but it does not request a push token. When server credentials are missing, the API still accepts device registrations and keeps committed push jobs queued for up to seven days, but phones will not receive OS alerts until the Firebase service account is installed and the app container is restarted.
+When the Firebase client config is missing, the app still signs in and reads the SQL inbox, but it does not register a push device. When server credentials are missing, the API still accepts device registrations and keeps committed push jobs queued for up to seven days, but phones will not receive OS alerts until the Firebase service account is installed and the app container is restarted.
