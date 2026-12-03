@@ -142,7 +142,7 @@ class _WorkerRatesPageState extends State<WorkerRatesPage> {
                             try {
                               await widget.store.updateWorkerRateRemote(
                                   workerId: worker.id, hourlyRate: amount);
-                              if (!mounted) return;
+                              if (!mounted || !sheetContext.mounted) return;
                               Navigator.of(sheetContext).pop();
                               toast(context, 'Hourly rate saved.');
                               await _load();

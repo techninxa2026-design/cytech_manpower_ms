@@ -147,6 +147,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       await _clearSession();
       rethrow;
     }
+    return null;
   }
 
   @override
