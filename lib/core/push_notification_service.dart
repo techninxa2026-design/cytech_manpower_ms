@@ -29,14 +29,6 @@ class PushNotificationService {
   bool _pendingTap = false;
   void Function()? _openInbox;
 
-  bool get _hasFirebaseOptions =>
-      _apiKey.isNotEmpty &&
-      _appId.isNotEmpty &&
-      _projectId.isNotEmpty &&
-      _senderId.isNotEmpty &&
-      ![_apiKey, _appId, _projectId, _senderId]
-          .any((value) => value.contains('replace-with'));
-
   Future<void> initialize() async {
     if (_initialized) return;
     try {
