@@ -30,9 +30,30 @@ class AppealsHomeCard extends StatefulWidget {
 class _AppealsHomeCardState extends State<AppealsHomeCard>{
   int pending=0;
   bool loading=false;
-  @override void initState(){super.initState();_load();}
+  @override void initState(){
+    super.initState();
+    widget.store.addListener(_onStoreChanged);
+    _load();
+  }
+  void _onStoreChanged(){
+    if(widget.store.signedIn && widget.store.canViewAppeals && !loading){
+      _load();
+    }
+  }
+  @override void didUpdateWidget(covariant AppealsHomeCard oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.store!=widget.store){
+      oldWidget.store.removeListener(_onStoreChanged);
+      widget.store.addListener(_onStoreChanged);
+      _load();
+    }
+  }
+  @override void dispose(){
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
   Future<void> _load() async {
-    if(widget.store is! ProductionAppStore)return;
+    if(loading || widget.store is! ProductionAppStore || !widget.store.signedIn)return;
     if(mounted)setState(()=>loading=true);
     try{
       final items=await (widget.store as ProductionAppStore).loadAppealsRemote();
