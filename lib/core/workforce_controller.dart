@@ -22,7 +22,8 @@ class WorkforceController extends GetxController {
   // membership: creating a group must not throw an Admin back to Home.
   String get _currentNavigationScope {
     if (!store.signedIn) return 'signed-out';
-    return '${store.currentUserId}|${store.isAdmin}|${store.hasEngineerRole}';
+    return '${store.currentUserId}|${store.isAdmin}|${store.hasEngineerRole}|'
+        '${store.canViewAvailability}|${store.canViewAppeals}';
   }
 
   @override
@@ -51,9 +52,11 @@ class WorkforceController extends GetxController {
     revision.value++;
   }
 
-  int get visibleTabs => store.isAdmin
-      ? (store is ProductionAppStore ? 9 : 7)
-      : store.hasEngineerRole ? 6 : 5;
+  int get visibleTabs =>
+      (store.isAdmin ? (store is ProductionAppStore ? 9 : 7)
+          : (store.hasEngineerRole ? 6 : 5)) +
+      (store.canViewAvailability ? 1 : 0) +
+      (store.canViewAppeals ? 1 : 0);
 
   void goToTab(int index) {
     if (index < 0 || index >= visibleTabs) {
