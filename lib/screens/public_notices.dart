@@ -158,7 +158,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
   final selected=<String>{};
   DateTime date=DateTime.now();
   TimeOfDay time=const TimeOfDay(hour:8,minute:0);
-  String teamFilter='all';
+  String teamFilter='';
   @override void dispose(){company.dispose();location.dispose();instructions.dispose();search.dispose();super.dispose();}
   Future<void> chooseDate()async{
     final next=await showDatePicker(context:context,initialDate:date,
@@ -172,14 +172,18 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
   String get formattedTime=>time.hour.toString().padLeft(2,'0')+':'+time.minute.toString().padLeft(2,'0');
   @override Widget build(BuildContext context){
     final store=widget.store;
-    if(!store.canPublishWorkNotice)return const Scaffold(body:Center(child:Text('Supervisor or Admin access required')));
-    final teamIds=teamFilter=='all'?store.allTeamMemberIds:store.team(teamFilter).memberIds;
+    if(!store.canPublishWorkNotice)return const Scaffold(body:Center(
+      child:Text('Engineer, Supervisor or Admin access required')));
+    final ownedTeams=store.visibleTeams;
+    final effectiveTeamId=teamFilter.isNotEmpty?teamFilter:
+      (ownedTeams.length==1?ownedTeams.single.id:'');
+    final teamIds=effectiveTeamId.isEmpty?<String>[]:store.team(effectiveTeamId).memberIds;
     final people=teamIds.toSet().map(store.person).where((p)=>
       !p.isDeleted&&p.isActive&&
       (p.name.toLowerCase().contains(search.text.toLowerCase())||
       p.username.toLowerCase().contains(search.text.toLowerCase()))).toList();
     return Scaffold(body:SafeArea(child:Column(children:[
-      const AppPageHeader(title:'Publish work notice',subtitle:'SUPERVISOR / OFFICIAL NOTICE'),
+      const AppPageHeader(title:'Publish work notice',subtitle:'ENGINEER / SUPERVISOR / ADMIN'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,5,19,25),children:[
         CyCard(color:cyNavy,child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('NEW COMPANY ASSIGNMENT',style:TextStyle(color:cyOrange,fontSize:10,
@@ -220,10 +224,16 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
           decoration:const InputDecoration(hintText:'Uniform, safety gear, gate entrance, contact person...')),
         SectionTitle('Select team members',action:selected.length.toString()+' SELECTED'),
         DropdownButtonFormField<String>(
-          initialValue:teamFilter,
-          items:[const DropdownMenuItem(value:'all',child:Text('All teams')),
-            ...store.teams.map((t)=>DropdownMenuItem(value:t.id,child:Text(t.name)))],
-          onChanged:(v)=>setState(()=>teamFilter=v??'all')),
+          key:const Key('notice_team'),
+          initialValue:effectiveTeamId.isEmpty?null:effectiveTeamId,
+          isExpanded:true,
+          hint:const Text('Choose the responsible team'),
+          items:ownedTeams.map((t)=>DropdownMenuItem(
+            value:t.id,child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
+          onChanged:(v)=>setState((){
+            selected.clear();
+            teamFilter=v??'';
+          })),
         const SizedBox(height:9),
         TextField(controller:search,onChanged:(_)=>setState((){}),
           decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
@@ -255,9 +265,15 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
             label:const Text('PUBLISH WORK NOTICE'),
             onPressed:()async{
               try{
+                if(effectiveTeamId.isEmpty)throw StateError('Choose the responsible team.');
+                if(selected.isEmpty)throw StateError('Select at least one team member.');
+                if(!selected.every(teamIds.contains)){
+                  throw StateError('Selected workers must belong to the chosen team.');
+                }
                 if(store is ProductionAppStore){
                   await store.createWorkNoticeRemote(company:company.text,location:location.text,date:date,
-                    reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
+                    reportingTime:formattedTime,memberIds:selected.toList(),
+                    teamId:effectiveTeamId,instructions:instructions.text);
                 }else{
                   store.createWorkNotice(company:company.text,location:location.text,date:date,
                     reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
