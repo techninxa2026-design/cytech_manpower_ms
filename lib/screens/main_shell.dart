@@ -14,6 +14,8 @@ import 'engineer_approvals.dart';
 import 'inventory_center.dart';
 import 'system_notifications.dart';
 import 'worker_rates_page.dart';
+import 'appeals_center.dart';
+import 'worker_availability.dart';
 
 void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -82,6 +84,8 @@ class _MainShellState extends State<MainShell>{
     if(store is ProductionAppStore && store.isAdmin)
       ('Worker Rates',Icons.payments_outlined),
     if(store.hasEngineerRole)('Approvals',Icons.verified_rounded),
+    if(store.canViewAvailability)('Availability',Icons.event_available_rounded),
+    if(store.canViewAppeals)('Appeals',Icons.mark_email_unread_rounded),
     ('Notifications',Icons.notifications_rounded),
   ];
 
@@ -145,7 +149,9 @@ class _MainShellState extends State<MainShell>{
       if(store.isAdmin)'Attendance Records',
       if(store.isAdmin)'Users & Roles',
       if(store is ProductionAppStore && store.isAdmin)'Worker Rates',
-      if(store.hasEngineerRole)'Approvals'];
+      if(store.hasEngineerRole)'Approvals',
+      if(store.canViewAvailability)'Worker Availability',
+      if(store.canViewAppeals)'Member Appeals'];
     final pending=store.engineerPendingAttendance.length;
     final activeTab=tab>=titles.length?0:tab;
     return Scaffold(
@@ -195,6 +201,10 @@ class _MainShellState extends State<MainShell>{
           if(store is ProductionAppStore && store.isAdmin)
             WorkerRatesPage(store:store as ProductionAppStore),
           if(store.hasEngineerRole)EngineerApprovalsCenter(key:ValueKey(store.currentUserId),store:store),
+          if(store.canViewAvailability)WorkerAvailabilityCenter(
+            key:ValueKey('availability_'+store.currentUserId),store:store),
+          if(store.canViewAppeals)AppealsCenter(
+            key:ValueKey('appeals_'+store.currentUserId),store:store),
         ])),
       ])),
       bottomNavigationBar:SafeArea(top:false,child:Container(
@@ -324,6 +334,30 @@ class _MainShellState extends State<MainShell>{
                   ])),const Icon(Icons.chevron_right_rounded,color:Colors.white),
                 ]))))),
             const SizedBox(height:16),
+          ],
+          if(store.canViewAppeals)
+            AppealsHomeCard(key:ValueKey('appeal_home_'+store.currentUserId),
+              store:store,onOpen:(){
+                final index=_sections.indexWhere((item)=>item.$1=='Appeals');
+                if(index>=0)changeTab(index);
+              }),
+          if(store.canViewAvailability)...[
+            CyCard(onTap:(){
+              final index=_sections.indexWhere((item)=>item.$1=='Availability');
+              if(index>=0)changeTab(index);
+            },child:const Row(children:[
+              Icon(Icons.event_available_rounded,color:cyOrange),
+              SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('Worker availability',style:TextStyle(fontSize:14,
+                  color:cyNavy,fontWeight:FontWeight.w900)),
+                SizedBox(height:4),
+                Text('Check confirmed work assignments for any date',
+                  style:TextStyle(fontSize:11,color:cyMuted)),
+              ])),
+              Icon(Icons.chevron_right_rounded,color:cyOrange),
+            ])),
+            const SizedBox(height:14),
           ],
           const Text('QUICK OPERATIONS',style:TextStyle(color:cyOrange,
             fontWeight:FontWeight.w900,fontSize:10,letterSpacing:1.5)),
