@@ -52,6 +52,29 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('permanent worker approval calls the real authenticated API with site scope',()async{
+    final api=_RecordingManpowerApi();api.token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      final pending=await store.loadPermanentWorkRemote();
+      expect(pending['requests'],isEmpty);
+      await store.requestPermanentApprovalRemote(
+        teamId:'team-1',date:DateTime(2026,12,15),
+        company:'Sample Company',location:'Site Z',
+        memberIds:['worker-123']);
+      expect(api.lastPermanentRequest?['teamId'],'team-1');
+      expect(api.lastPermanentRequest?['workDate'],'2026-12-15');
+      expect(api.lastPermanentRequest?['memberIds'],['worker-123']);
+      expect(api.lastPermanentRequest?['location'],'Site Z');
+      await expectLater(store.setPermanentWorkerRemote(
+        workerId:'worker-123',company:'Sample Company',
+        location:'Site Z',active:true),throwsStateError);
+      await expectLater(store.reviewPermanentRequestRemote(
+        'fake-request',approve:true),throwsStateError);
+    }finally{store.dispose();}
+  });
+
   test('real Admin worker creation sends approved requested role to backend',()async{
     final api=_RecordingManpowerApi();api.token='session-test';
     final store=ProductionAppStore(api:api);
@@ -711,6 +734,7 @@ class _RecordingManpowerApi extends ManpowerApi {
   bool failNextBootstrap=false;
   Completer<Map<String,dynamic>>? nextBootstrap;
   Map<String,dynamic>? lastWorkerRequest;
+  Map<String,dynamic>? lastPermanentRequest;
 
   Map<String,dynamic> snapshot()=>{
     'currentUserId':'admin-1',
@@ -737,6 +761,13 @@ class _RecordingManpowerApi extends ManpowerApi {
         return gate.future;
       }
       return snapshot();
+    }
+    if(method=='GET'&&path=='/permanent-work'){
+      return {'canManage':false,'permanent':[],'requests':[]};
+    }
+    if(method=='POST'&&path=='/permanent-work/requests'){
+      lastPermanentRequest=Map<String,dynamic>.from(body! as Map);
+      return {'count':1};
     }
     if(method=='POST'&&path=='/workers'){
       lastWorkerRequest=Map<String,dynamic>.from(body! as Map);
