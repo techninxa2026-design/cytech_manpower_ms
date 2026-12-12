@@ -111,6 +111,8 @@ class _WorkerAvailabilityCenterState extends State<WorkerAvailabilityCenter>{
             if(worker['available']!=true)...[
               const SizedBox(height:4),
               Text(worker['status']=='approved_leave'?'Approved leave':
+                worker['status']=='permanent_approval_required'
+                  ?'Permanent worker · Engineer approval required':
                 worker['teamName']!=null ?
                   'Working with '+worker['teamName'].toString() :
                   'Assigned work · details private',

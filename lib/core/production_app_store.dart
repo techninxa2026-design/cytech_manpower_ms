@@ -540,11 +540,13 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
   Future<void> createWorkNoticeRemote({required String company, required String location,
       required DateTime date, required String reportingTime,
-      required List<String> memberIds,required String teamId,String instructions=''}) async {
+      required List<String> memberIds,required String teamId,String instructions='',
+      List<String> permanentMemberIds=const []}) async {
     await _submit(() => api.request('POST','/notices',body:{
       'company':company,'location':location,'date':dayKey(date),
       'teamId':teamId,'reportingTime':reportingTime,
-      'memberIds':memberIds,'instructions':instructions
+      'memberIds':memberIds,'instructions':instructions,
+      'permanentMemberIds':permanentMemberIds
     }));
   }
 
@@ -651,6 +653,37 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
 
   // Appeals and availability are authoritative SQL records; never store a
   // speculative local approval or reveal other teams' work assignments.
+  // Server-authoritative permanent workforce: no locally assumed consent.
+  Future<Map<String,dynamic>> loadPermanentWorkRemote() async =>
+      Map<String,dynamic>.from(await api.request('GET','/permanent-work') as Map);
+
+  Future<void> setPermanentWorkerRemote({required String workerId,
+      required String company,required String location,required bool active,
+      String? teamId}) async {
+    if(!hasEngineerRole||isAdmin)throw StateError('Only an Engineer can change permanent status.');
+    await _submit(()=>api.request('POST','/permanent-work/toggle',body:{
+      'workerId':workerId,'teamId':teamId,'company':company.trim(),
+      'location':location.trim(),'active':active
+    }));
+  }
+
+  Future<void> requestPermanentApprovalRemote({required String teamId,
+      required DateTime date,required String company,required String location,
+      required List<String> memberIds}) async {
+    if(!canPublishWorkNotice)throw StateError('Work notice access required.');
+    await _submit(()=>api.request('POST','/permanent-work/requests',body:{
+      'teamId':teamId,'workDate':dayKey(date),'company':company.trim(),
+      'location':location.trim(),'memberIds':memberIds
+    }));
+  }
+
+  Future<void> reviewPermanentRequestRemote(String id,{required bool approve}) async {
+    if(!hasEngineerRole||isAdmin)throw StateError('Engineer approval required.');
+    await _submit(()=>api.request('POST',
+      '/permanent-work/requests/${Uri.encodeComponent(id)}/review',
+      body:{'approve':approve}));
+  }
+
   Future<List<Map<String,dynamic>>> loadAppealsRemote() async {
     final body=Map<String,dynamic>.from(await api.request('GET','/appeals') as Map);
     return (body['appeals'] as List? ?? [])

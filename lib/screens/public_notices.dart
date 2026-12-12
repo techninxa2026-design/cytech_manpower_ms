@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
+import 'permanent_work.dart';
 
 class WorkNoticeCenter extends StatefulWidget{
   const WorkNoticeCenter({super.key,required this.store});
@@ -38,6 +39,13 @@ class _WorkNoticeCenterState extends State<WorkNoticeCenter>{
             builder:(_)=>WorkNoticeEditor(store:store))),
           icon:const Icon(Icons.add_rounded),
           label:const Text('PUBLISH PUBLIC WORK NOTICE'))),
+      if(store.canPublishWorkNotice)Padding(
+        padding:const EdgeInsets.only(top:9,bottom:8),
+        child:OutlinedButton.icon(key:const Key('manage_permanent_workers'),
+          onPressed:()=>Navigator.push(context,MaterialPageRoute(
+            builder:(_)=>PermanentWorkCenter(store:store))),
+          icon:const Icon(Icons.verified_user_outlined),
+          label:const Text('PERMANENT WORKERS & ENGINEER APPROVALS'))),
       SectionTitle('Published notices',action:items.length.toString()+' NOTICES'),
       Row(children:[
         Expanded(child:ChoiceChip(label:const Text('Relevant notices'),
@@ -156,6 +164,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
   final company=TextEditingController(),location=TextEditingController(),
     instructions=TextEditingController(),search=TextEditingController();
   final selected=<String>{};
+  final markPermanent=<String>{};
   DateTime date=DateTime.now();
   TimeOfDay time=const TimeOfDay(hour:8,minute:0);
   String teamFilter='';
@@ -231,7 +240,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
           items:ownedTeams.map((t)=>DropdownMenuItem(
             value:t.id,child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
           onChanged:(v)=>setState((){
-            selected.clear();
+            selected.clear();markPermanent.clear();
             teamFilter=v??'';
           })),
         const SizedBox(height:9),
@@ -244,14 +253,24 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
         for(final p in people)Padding(padding:const EdgeInsets.only(bottom:8),
           child:CyCard(
             color:selected.contains(p.id)?const Color(0xFFFFF8F4):Colors.white,
-            onTap:()=>setState((){if(!selected.add(p.id)){selected.remove(p.id);}}),
+            onTap:()=>setState((){if(!selected.add(p.id)){selected.remove(p.id);markPermanent.remove(p.id);}}),
             child:Row(children:[
               PersonAvatar(p),const SizedBox(width:10),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(p.name,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w900,color:cyNavy)),
                 Text('@'+p.username,style:const TextStyle(color:cyMuted,fontSize:10))
               ])),
-              Icon(selected.contains(p.id)?Icons.check_box_rounded:Icons.check_box_outline_blank_rounded,
+              if(store.hasEngineerRole&&!store.isAdmin&&store is ProductionAppStore)
+                Column(mainAxisSize:MainAxisSize.min,children:[
+                  Checkbox(key:ValueKey('permanent_flag_${p.id}'),
+                    value:markPermanent.contains(p.id),
+                    onChanged:selected.contains(p.id)?(v)=>setState((){
+                      if(v==true){markPermanent.add(p.id);}else{markPermanent.remove(p.id);}
+                    }):null,activeColor:const Color(0xFF176A5C)),
+                  const Text('PERMANENT',style:TextStyle(
+                    fontWeight:FontWeight.w800,fontSize:8,color:Color(0xFF176A5C))),
+                ])
+              else Icon(selected.contains(p.id)?Icons.check_box_rounded:Icons.check_box_outline_blank_rounded,
                 color:selected.contains(p.id)?cyOrange:cyMuted),
             ]))),
       ])),
@@ -259,6 +278,25 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
         mainAxisSize:MainAxisSize.min,children:[
           Text(selected.length.toString()+' workers selected',style:const TextStyle(
             color:cyMuted,fontSize:11)),
+          const SizedBox(height:7),
+          if(store is ProductionAppStore)Padding(
+            padding:const EdgeInsets.only(bottom:9),
+            child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
+              key:const Key('request_permanent_approval'),
+              icon:const Icon(Icons.verified_user_outlined),
+              label:const Text('REQUEST ENGINEER APPROVAL'),
+              onPressed:()async{
+                try{
+                  if(effectiveTeamId.isEmpty||selected.isEmpty)
+                    throw StateError('Choose a team and workers first.');
+                  await store.requestPermanentApprovalRemote(
+                    teamId:effectiveTeamId,date:date,company:company.text,
+                    location:location.text,memberIds:selected.toList());
+                  if(context.mounted)toast(context,
+                    'Sent for Engineer approval. Publish after approval.');
+                }catch(e){if(context.mounted)toast(context,e.toString());}
+              },
+            ))),
           const SizedBox(height:7),
           SizedBox(width:double.infinity,child:FilledButton.icon(
             key:const Key('publish_work_notice'),icon:const Icon(Icons.campaign_rounded),
@@ -273,7 +311,8 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
                 if(store is ProductionAppStore){
                   await store.createWorkNoticeRemote(company:company.text,location:location.text,date:date,
                     reportingTime:formattedTime,memberIds:selected.toList(),
-                    teamId:effectiveTeamId,instructions:instructions.text);
+                    teamId:effectiveTeamId,instructions:instructions.text,
+                    permanentMemberIds:markPermanent.where(selected.contains).toList());
                 }else{
                   store.createWorkNotice(company:company.text,location:location.text,date:date,
                     reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
