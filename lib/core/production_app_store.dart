@@ -540,10 +540,11 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
   Future<void> createWorkNoticeRemote({required String company, required String location,
       required DateTime date, required String reportingTime,
-      required List<String> memberIds, String instructions=''}) async {
+      required List<String> memberIds,required String teamId,String instructions=''}) async {
     await _submit(() => api.request('POST','/notices',body:{
       'company':company,'location':location,'date':dayKey(date),
-      'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
+      'teamId':teamId,'reportingTime':reportingTime,
+      'memberIds':memberIds,'instructions':instructions
     }));
   }
 
@@ -646,6 +647,45 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       if (error.status == 401) await _clearSession();
       rethrow;
     }
+  }
+
+  // Appeals and availability are authoritative SQL records; never store a
+  // speculative local approval or reveal other teams' work assignments.
+  Future<List<Map<String,dynamic>>> loadAppealsRemote() async {
+    final body=Map<String,dynamic>.from(await api.request('GET','/appeals') as Map);
+    return (body['appeals'] as List? ?? [])
+        .map((a)=>Map<String,dynamic>.from(a as Map)).toList();
+  }
+
+  Future<List<Map<String,dynamic>>> loadAvailabilityRemote(DateTime date) async {
+    if(!canViewAvailability)throw StateError('Supervisor, Engineer or Admin role required.');
+    final body=Map<String,dynamic>.from(
+      await api.request('GET','/availability?date=${dayKey(date)}') as Map);
+    return (body['workers'] as List? ?? [])
+        .map((a)=>Map<String,dynamic>.from(a as Map)).toList();
+  }
+
+  Future<void> submitAppealRemote({required String groupId,
+      required DateTime workDate,required String category,
+      String explanation=''}) async {
+    if(!canAppeal)throw StateError('Member group assignment required.');
+    await _submit(()=>api.request('POST','/appeals',body:{
+      'groupId':groupId,'workDate':dayKey(workDate),
+      'category':category,'explanation':explanation.trim()
+    }));
+  }
+
+  Future<void> cancelAppealRemote(String id) async {
+    await _submit(()=>api.request('POST','/appeals/${Uri.encodeComponent(id)}/cancel'));
+  }
+
+  Future<void> decideAppealRemote(String id,{required String stage,
+      required bool approve}) async {
+    if(stage!='engineer'&&stage!='admin')throw ArgumentError('Invalid appeal stage');
+    if(stage=='admin'&&!isAdmin)throw StateError('Administrator access required.');
+    if(stage=='engineer'&&!hasEngineerRole)throw StateError('Engineer access required.');
+    await _submit(()=>api.request('POST',
+      '/appeals/${Uri.encodeComponent(id)}/$stage',body:{'approve':approve}));
   }
 
   Future<List<InventoryItem>> loadInventoryItems({
