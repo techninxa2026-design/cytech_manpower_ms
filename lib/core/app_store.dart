@@ -137,18 +137,20 @@ class GroupComplaint {
 class WorkNotice {
   WorkNotice({required this.id,required this.authorId,required this.company,
     required this.location,required this.date,required this.reportingTime,
-    required this.memberIds,required this.createdAt,this.instructions=''});
+    required this.memberIds,required this.createdAt,this.instructions='',this.teamId});
   final String id,authorId,company,location,date,reportingTime,createdAt,instructions;
+  final String? teamId;
   final List<String> memberIds;
   factory WorkNotice.fromJson(Map<String,dynamic> m)=>WorkNotice(
     id:m['id'] as String,authorId:m['authorId'] as String,
     company:m['company'] as String,location:m['location'] as String,
     date:m['date'] as String,reportingTime:m['reportingTime'] as String,
     createdAt:m['createdAt'] as String,instructions:(m['instructions']??'') as String,
+    teamId:m['teamId']?.toString(),
     memberIds:List<String>.from(m['memberIds'] as List? ?? []));
   Map<String,dynamic> toJson()=>{'id':id,'authorId':authorId,'company':company,
     'location':location,'date':date,'reportingTime':reportingTime,
-    'createdAt':createdAt,'instructions':instructions,'memberIds':memberIds};
+    'createdAt':createdAt,'instructions':instructions,'memberIds':memberIds,'teamId':teamId};
 }
 
 class SystemNotification {
@@ -212,7 +214,12 @@ class AppStore extends ChangeNotifier {
   bool get includeAdminWorkersInPayroll => false; // Legacy sample admin is not paid.
   Person get me=>person(currentUserId);
   bool get isAdmin=>me.isAdmin;
-  bool get canPublishWorkNotice=>isAdmin||groups.any((g)=>g.roleOf(currentUserId)=='supervisor');
+  bool get canPublishWorkNotice=>isAdmin||groups.any((g)=>
+    g.roleOf(currentUserId)=='supervisor'||g.roleOf(currentUserId)=='engineer');
+  bool get canViewAvailability=>isAdmin||groups.any((g)=>
+    g.roleOf(currentUserId)=='supervisor'||g.roleOf(currentUserId)=='engineer');
+  bool get canAppeal=>signedIn&&!isAdmin&&groups.any((g)=>g.roleOf(currentUserId)=='member');
+  bool get canViewAppeals=>isAdmin||hasEngineerRole||canAppeal;
   List<WorkNotice> get visibleWorkNotices=>workNotices.where((n)=>isAdmin||n.authorId==currentUserId||n.memberIds.contains(currentUserId)).toList()
     ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
   Person person(String id)=>people.firstWhere((p)=>p.id==id,orElse:()=>Person(id:id,name:'Unknown member',username:id));
