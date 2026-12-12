@@ -94,12 +94,12 @@ void main(){
       expect(controller.signedIn.value,isFalse);
       store.enter(username:'admin');
       expect(controller.signedIn.value,isTrue);
-      expect(controller.visibleTabs,7);
+      expect(controller.visibleTabs,9);
       controller.goToTab(6); // Admin Users
       expect(controller.activeTab.value,6);
 
       store.demoAs('fahim'); // Engineer in Site Alpha, Supervisor in Warehouse
-      expect(controller.visibleTabs,6);
+      expect(controller.visibleTabs,8);
       expect(controller.activeTab.value,0);
       expect(store.hasEngineerRole,isTrue);
       controller.goToTab(5); // Engineer approvals
@@ -119,7 +119,7 @@ void main(){
 
       store.demoAs('rafi'); // Member only, no approvals or payroll
       expect(store.currentRole,'Member');
-      expect(controller.visibleTabs,5);
+      expect(controller.visibleTabs,6);
       expect(controller.activeTab.value,0);
       controller.goToTab(6);
       expect(controller.activeTab.value,0);
@@ -133,6 +133,31 @@ void main(){
       Get.delete<WorkforceController>(force:true);
       store.dispose();
     }
+  });
+
+  test('role-specific appeal and availability access uses effective assignments',()async{
+    final store=AppStore();await store.initialize();
+    try{
+      store.enter(username:'admin');
+      expect(store.canViewAvailability,isTrue);
+      expect(store.canViewAppeals,isTrue);
+      expect(store.canAppeal,isFalse);
+      store.demoAs('ayesha');
+      expect(store.canViewAvailability,isTrue);
+      expect(store.canPublishWorkNotice,isTrue);
+      expect(store.canAppeal,isFalse);
+      store.demoAs('fahim');
+      expect(store.hasEngineerRole,isTrue);
+      expect(store.canViewAvailability,isTrue);
+      expect(store.canPublishWorkNotice,isTrue);
+      expect(store.canViewAppeals,isTrue);
+      store.demoAs('rafi');
+      expect(store.currentRole,'Member');
+      expect(store.canAppeal,isTrue);
+      expect(store.canViewAppeals,isTrue);
+      expect(store.canViewAvailability,isFalse);
+      expect(store.canPublishWorkNotice,isFalse);
+    }finally{store.dispose();}
   });
 
   test('role matrix retains demo privileges and denies cross-group escalation',()async{
@@ -511,7 +536,12 @@ void main(){
       findsNothing,
     );
     expect(
-      find.descendant(of: memberRecords, matching: find.text('Notifications')),
+      find.descendant(of: memberRecords, matching: find.text('Appeals')),
+      findsOneWidget,
+    );
+    final memberNotifications = find.byKey(const Key('navigation_sheet_6'));
+    expect(
+      find.descendant(of: memberNotifications, matching: find.text('Notifications')),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
