@@ -15,6 +15,7 @@ import 'package:cytech_mms/core/manpower_api.dart';
 import 'package:get/get.dart';
 import 'package:cytech_mms/core/cytech_theme.dart';
 import 'package:cytech_mms/screens/group_room.dart';
+import 'package:cytech_mms/screens/management_pages.dart';
 import 'package:cytech_mms/core/payroll.dart';
 import 'package:cytech_mms/core/payroll_pdf.dart';
 import 'package:cytech_mms/core/daily_attendance_pdf.dart';
@@ -49,6 +50,58 @@ void main(){
       await Future.wait([a,b]);
       expect(store.people.length,1);
       expect(store.isAdmin,isTrue);
+    }finally{store.dispose();}
+  });
+
+  test('team permanent flags and owner survive serialization and can be removed',()async{
+    final team=CrewTeam(id:'team-QA',name:'Field QA',description:'Test',
+      memberIds:['fahim','rafi'],permanentMemberIds:['rafi'],
+      permanentEngineerId:'fahim');
+    final restored=CrewTeam.fromJson(team.toJson());
+    expect(restored.permanentMemberIds,['rafi']);
+    expect(restored.permanentEngineerId,'fahim');
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveTeam(id:'team-QA',name:'Field QA',description:'Test',
+        members:['fahim','rafi'],permanentMembers:['rafi'],
+        permanentEngineerId:'fahim');
+      expect(store.team('team-QA').permanentMemberIds,['rafi']);
+      store.saveTeam(id:'team-QA',name:'Field QA',description:'Test',
+        members:['fahim','rafi'],permanentMembers:[],
+        permanentEngineerId:null);
+      expect(store.team('team-QA').permanentMemberIds,isEmpty);
+    }finally{store.dispose();}
+  });
+
+  test('team save sends permanent selection with Engineer in the same API request',()async{
+    final api=_RecordingManpowerApi();api.token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      await store.saveTeamRemote(name:'QA New Crew',description:'Field',
+        members:['engineer1','worker1'],permanentMembers:['worker1'],
+        permanentEngineerId:'engineer1');
+      expect(api.lastTeamRequest?['name'],'QA New Crew');
+      expect(api.lastTeamRequest?['memberIds'],['engineer1','worker1']);
+      expect(api.lastTeamRequest?['permanentMemberIds'],['worker1']);
+      expect(api.lastTeamRequest?['permanentEngineerId'],'engineer1');
+    }finally{store.dispose();}
+  });
+
+  testWidgets('permanent toggle is disabled until a worker joins the team',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:TeamEditor(store:store)));
+      final flag=find.byKey(const ValueKey('team_permanent_rafi'));
+      await tester.ensureVisible(flag);
+      expect(tester.widget<Switch>(flag).onChanged,isNull);
+      await tester.tap(find.byKey(const ValueKey('team_select_rafi')));
+      await tester.pump();
+      expect(tester.widget<Switch>(flag).onChanged,isNotNull);
+      await tester.tap(flag);
+      await tester.pump();
+      expect(tester.widget<Switch>(flag).value,isTrue);
     }finally{store.dispose();}
   });
 
@@ -734,6 +787,7 @@ class _RecordingManpowerApi extends ManpowerApi {
   bool failNextBootstrap=false;
   Completer<Map<String,dynamic>>? nextBootstrap;
   Map<String,dynamic>? lastWorkerRequest;
+  Map<String,dynamic>? lastTeamRequest;
   Map<String,dynamic>? lastPermanentRequest;
 
   Map<String,dynamic> snapshot()=>{
@@ -768,6 +822,10 @@ class _RecordingManpowerApi extends ManpowerApi {
     if(method=='POST'&&path=='/permanent-work/requests'){
       lastPermanentRequest=Map<String,dynamic>.from(body! as Map);
       return {'count':1};
+    }
+    if(method=='POST'&&path=='/teams'){
+      lastTeamRequest=Map<String,dynamic>.from(body! as Map);
+      return {'id':'new-team-id','message':'Team saved'};
     }
     if(method=='POST'&&path=='/workers'){
       lastWorkerRequest=Map<String,dynamic>.from(body! as Map);
