@@ -94,7 +94,9 @@ void main(){
       await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
         home:TeamEditor(store:store)));
       final flag=find.byKey(const ValueKey('team_permanent_rafi'));
-      await tester.ensureVisible(flag);
+      await tester.scrollUntilVisible(flag,160,
+        scrollable:find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
       expect(tester.widget<Switch>(flag).onChanged,isNull);
       await tester.tap(find.byKey(const ValueKey('team_select_rafi')));
       await tester.pump();
