@@ -25,14 +25,21 @@ class Person {
   Map<String, dynamic> toJson() => {'id':id,'name':name,'username':username,'isAdmin':isAdmin,'isActive':isActive,'isDeleted':isDeleted,'requestedRole':requestedRole,'hourlyRate':hourlyRate};
 }
 class CrewTeam {
-  CrewTeam({required this.id, required this.name, required this.description, required this.memberIds});
+  CrewTeam({required this.id, required this.name, required this.description,
+    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId});
   final String id, name, description;
   final List<String> memberIds;
+  final List<String> permanentMemberIds;
+  final String? permanentEngineerId;
   factory CrewTeam.fromJson(Map<String, dynamic> m) => CrewTeam(
     id:m['id'] as String, name:m['name'] as String,
     description:(m['description'] ?? '') as String,
-    memberIds:List<String>.from(m['memberIds'] as List? ?? []));
-  Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,'memberIds':memberIds};
+    memberIds:List<String>.from(m['memberIds'] as List? ?? []),
+    permanentMemberIds:List<String>.from(m['permanentMemberIds'] as List? ?? []),
+    permanentEngineerId:m['permanentEngineerId']?.toString());
+  Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
+    'memberIds':memberIds,'permanentMemberIds':permanentMemberIds,
+    'permanentEngineerId':permanentEngineerId};
 }
 class GroupMember {
   GroupMember({required this.personId, required this.role, required this.assignedOn});
@@ -416,8 +423,18 @@ class AppStore extends ChangeNotifier {
   }
   void demoAs(String id){if(people.any((p)=>p.id==id)){currentUserId=id;signedIn=true;notifyListeners();}}
   void signOut(){signedIn=false;currentUserId='admin';notifyListeners();}
-  void saveTeam({String? id,required String name,required String description,required List<String> members}){
-    final item=CrewTeam(id:id??newId(),name:name.trim(),description:description.trim(),memberIds:members.toSet().toList());
+  void saveTeam({String? id,required String name,required String description,
+    required List<String> members,List<String>? permanentMembers,String? permanentEngineerId}){
+    final old=id==null?null:teams.where((t)=>t.id==id).firstOrNull;
+    final selected=members.toSet();
+    final permanent=(permanentMembers??old?.permanentMemberIds??[])
+      .where(selected.contains).toSet().toList();
+    if(permanent.isNotEmpty&&(!selected.contains(permanentEngineerId)||
+       permanent.contains(permanentEngineerId)))throw StateError('Select a responsible Engineer in the team.');
+    final item=CrewTeam(id:id??newId(),name:name.trim(),description:description.trim(),
+      memberIds:members.toSet().toList(),
+      permanentMemberIds:permanent,
+      permanentEngineerId:permanent.isEmpty?null:(permanentEngineerId??old?.permanentEngineerId));
     final index=teams.indexWhere((t)=>t.id==id);
     if(index<0){teams.insert(0,item);}else{teams[index]=item;}
     changed();
