@@ -341,8 +341,8 @@ class _GroupEditorState extends State<GroupEditor>{
           onPressed:()=>setState(()=>image=null),
           child:const Text('Use illustrated cover instead'))),
         const SizedBox(height:17),
-        const InfoBanner('New groups start empty. On the next screen, assign one or more '
-          'users from your teams and choose their role and assignment date.'),
+        const InfoBanner('New groups start empty. On the next screen select one or more '
+          'existing Teams, and choose the group role policy and assignment date.'),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -362,121 +362,165 @@ class _GroupEditorState extends State<GroupEditor>{
             }catch(e){if(context.mounted)toast(context,'Could not save group: $e');}
           },
           icon:const Icon(Icons.arrow_forward_rounded),
-          label:Text(widget.groupId==null?'CONTINUE TO MEMBERS':'SAVE CHANGES')))),
+          label:Text(widget.groupId==null?'CONTINUE TO TEAMS':'SAVE CHANGES')))),
     ])));
   }
 }
 
-class AssignmentEditor extends StatefulWidget{
+class AssignmentEditor extends StatefulWidget {
   const AssignmentEditor({super.key,required this.store,required this.groupId});
-  final AppStore store;final String groupId;
+  final AppStore store;
+  final String groupId;
   @override State<AssignmentEditor> createState()=>_AssignmentEditorState();
 }
-class _AssignmentEditorState extends State<AssignmentEditor>{
+
+class _AssignmentEditorState extends State<AssignmentEditor> {
   late final Set<String> selected;
   late final Map<String,String> roles;
+  late final Map<String,String> dates;
   late final TextEditingController search;
-  DateTime date=DateTime.now();
+  bool saving=false;
+
   @override void initState(){
     super.initState();
-    final original=widget.store.group(widget.groupId).members;
-    selected=original.map((m)=>m.personId).toSet();
-    roles={for(final a in original)a.personId:a.role};
+    final original=widget.store.group(widget.groupId).teamAssignments;
+    selected=original.map((t)=>t.teamId).toSet();
+    roles={for(final t in original)t.teamId:t.role};
+    dates={for(final t in original)t.teamId:t.assignedOn};
     search=TextEditingController();
   }
   @override void dispose(){search.dispose();super.dispose();}
-  Future<void> selectDate()async{
-    final next=await showDatePicker(context:context,initialDate:date,
-      firstDate:DateTime(2020),lastDate:DateTime(2100),
-      helpText:'Assignment date');
-    if(next!=null)setState(()=>date=next);
+
+  Future<void> chooseDate(String teamId)async{
+    final existing=DateTime.tryParse(dates[teamId]??'')??DateTime.now();
+    final chosen=await showDatePicker(context:context,initialDate:existing,
+      firstDate:DateTime(2020),lastDate:DateTime(2100),helpText:'Team assignment date');
+    if(chosen!=null&&mounted)setState(()=>dates[teamId]=dayKey(chosen));
   }
+
   @override Widget build(BuildContext context){
-    if(!widget.store.isAdmin)return const Scaffold(body:Center(child:Text('Admin access required')));
+    if(!widget.store.isAdmin)return const Scaffold(body:Center(
+      child:Text('Administrator access required')));
     final group=widget.store.group(widget.groupId);
-    final all={...widget.store.allTeamMemberIds,...group.members.map((m)=>m.personId)}.toList();
-    final filtered=all.map(widget.store.person).where((p)=>
-      p.name.toLowerCase().contains(search.text.toLowerCase())||
-      p.username.toLowerCase().contains(search.text.toLowerCase())).toList();
+    final filtered=widget.store.teams.where((t)=>
+      t.name.toLowerCase().contains(search.text.toLowerCase())||
+      t.description.toLowerCase().contains(search.text.toLowerCase())).toList();
+    final totalWorkers=<String>{};
+    for(final team in widget.store.teams.where((t)=>selected.contains(t.id))){
+      totalWorkers.addAll(team.memberIds);
+    }
     return Scaffold(body:SafeArea(child:Column(children:[
-      AppPageHeader(title:'Assign group members',subtitle:group.name),
-      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,5,19,25),children:[
-        CyCard(color:cyNavy,child:Row(children:[
-          const Icon(Icons.calendar_month_rounded,color:cyOrange,size:29),
-          const SizedBox(width:13),
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('ASSIGNMENT DATE',style:TextStyle(color:cyOrange,fontSize:10,
-              letterSpacing:1.2,fontWeight:FontWeight.w900)),
-            const SizedBox(height:5),
-            Text(dayKey(date),style:const TextStyle(color:Colors.white,
-              fontSize:17,fontWeight:FontWeight.w900)),
-          ])),
-          TextButton(onPressed:selectDate,child:const Text('CHANGE')),
+      AppPageHeader(title:'Assign existing teams',subtitle:group.name),
+      Expanded(child:ListView(
+        padding:const EdgeInsets.fromLTRB(19,6,19,26),children:[
+        CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Icon(Icons.groups_2_outlined,color:cyOrange,size:30),
+          const SizedBox(height:10),
+          const Text('SELECT CREATED TEAMS',style:TextStyle(color:Colors.white,
+            fontSize:19,fontWeight:FontWeight.w900)),
+          const SizedBox(height:7),
+          const Text('Choose one or more teams. Their active workers receive group access '
+            'automatically for chat, attendance and role-based tasks.',
+            style:TextStyle(color:Color(0xFFCBDBE3),fontSize:12,height:1.5)),
         ])),
         const SizedBox(height:12),
-        const InfoBanner('Only members of a registered team are eligible. Select multiple people, '
-          'then choose Supervisor, Engineer or Member for each person.'),
-        SectionTitle('Available team members',action:selected.length.toString()+' SELECTED'),
+        SectionTitle('Available teams',action:
+          '${selected.length} TEAMS · ${totalWorkers.length} WORKERS'),
         TextField(controller:search,onChanged:(_)=>setState((){}),
-          decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
-            hintText:'Find people across all teams')),
-        const SizedBox(height:10),
-        if(all.isEmpty)const EmptyPanel(title:'Create a team first',
-          message:'Add registered users to a team before assigning them to groups.'),
-        for(final p in filtered)
-          Padding(padding:const EdgeInsets.only(bottom:8),child:CyCard(
-            color:selected.contains(p.id)?const Color(0xFFFFF8F5):Colors.white,
-            child:Column(children:[
-              InkWell(onTap:()=>setState((){
-                if(!selected.add(p.id)){selected.remove(p.id);}
-                roles.putIfAbsent(p.id,()=>'member');
-              }),child:Row(children:[
-                PersonAvatar(p),const SizedBox(width:10),
+          decoration:const InputDecoration(
+            prefixIcon:Icon(Icons.search_rounded),
+            hintText:'Search teams by name or description')),
+        const SizedBox(height:12),
+        if(widget.store.teams.isEmpty)const EmptyPanel(
+          title:'No teams created',
+          message:'Open Teams, create a team and add its workers before linking it to a group.'),
+        for(final team in filtered)
+          Padding(padding:const EdgeInsets.only(bottom:9),child:CyCard(
+            color:selected.contains(team.id)?const Color(0xFFF2F9F5):Colors.white,
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              InkWell(key:ValueKey('select_group_team_${team.id}'),
+                onTap:()=>setState((){
+                  if(!selected.add(team.id))selected.remove(team.id);
+                  roles.putIfAbsent(team.id,()=>'auto');
+                  dates.putIfAbsent(team.id,()=>dayKey(DateTime.now()));
+                }),child:Row(children:[
+                CircleAvatar(backgroundColor:const Color(0xFFFCE7D9),
+                  child:Text(team.name.isEmpty?'T':team.name[0].toUpperCase(),
+                    style:const TextStyle(fontWeight:FontWeight.w900,color:cyOrange))),
+                const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text(p.name,style:const TextStyle(color:cyNavy,fontSize:12,
-                    fontWeight:FontWeight.w900)),
-                  Text('@'+p.username,style:const TextStyle(fontSize:10,color:cyMuted))
+                  Text(team.name,style:const TextStyle(
+                    color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
+                  const SizedBox(height:4),
+                  Text('${team.memberIds.length} registered workers',
+                    style:const TextStyle(color:cyMuted,fontSize:11))
                 ])),
-                Icon(selected.contains(p.id)?Icons.check_box_rounded:
-                  Icons.check_box_outline_blank_rounded,
-                  color:selected.contains(p.id)?cyOrange:cyMuted),
+                Icon(selected.contains(team.id)?Icons.check_circle_rounded:
+                  Icons.radio_button_unchecked_rounded,
+                  color:selected.contains(team.id)?const Color(0xFF176A5C):cyMuted),
               ])),
-              if(selected.contains(p.id))...[
-                const Divider(height:18),
+              if(selected.contains(team.id))...[
+                const Divider(height:22),
+                const Text('GROUP ROLE POLICY',style:TextStyle(
+                  color:cyMuted,fontSize:10,fontWeight:FontWeight.w900)),
+                DropdownButtonFormField<String>(
+                  key:ValueKey('group_team_role_${team.id}'),
+                  initialValue:roles[team.id]??'auto',
+                  isExpanded:true,
+                  decoration:const InputDecoration(
+                    helperText:'Automatic uses the role registered for each worker.'),
+                  items:const [
+                    DropdownMenuItem(value:'auto',child:Text('Registered role for each worker')),
+                    DropdownMenuItem(value:'member',child:Text('All Members')),
+                    DropdownMenuItem(value:'engineer',child:Text('All Engineers')),
+                    DropdownMenuItem(value:'supervisor',child:Text('All Supervisors')),
+                  ],
+                  onChanged:(v)=>setState(()=>roles[team.id]=v??'auto'),
+                ),
+                const SizedBox(height:9),
                 Row(children:[
-                  const Text('GROUP ROLE',style:TextStyle(color:cyMuted,fontSize:10,
-                    fontWeight:FontWeight.w900)),
-                  const Spacer(),
-                  DropdownButton<String>(
-                    value:roles[p.id]??'member',underline:const SizedBox.shrink(),
-                    style:const TextStyle(fontSize:12,fontWeight:FontWeight.w900,color:cyNavy),
-                    items:const [
-                      DropdownMenuItem(value:'supervisor',child:Text('Supervisor')),
-                      DropdownMenuItem(value:'engineer',child:Text('Engineer')),
-                      DropdownMenuItem(value:'member',child:Text('Member')),
-                    ],onChanged:(v)=>setState(()=>roles[p.id]=v??'member')),
+                  Expanded(child:Text('Assigned: ${dates[team.id]??dayKey(DateTime.now())}',
+                    style:const TextStyle(fontSize:11,color:cyMuted))),
+                  OutlinedButton.icon(
+                    onPressed:()=>chooseDate(team.id),
+                    icon:const Icon(Icons.calendar_month_rounded,size:16),
+                    label:const Text('Change date'))
                 ]),
               ]
             ]))),
+        if(filtered.isEmpty&&widget.store.teams.isNotEmpty)
+          const EmptyPanel(title:'No matching teams',message:'Try another team name.'),
+        const SizedBox(height:8),
+        const InfoBanner('Linking teams synchronizes the group member list. '
+          'Removing a linked team also removes its workers unless another linked '
+          'team still includes them. Historical attendance and payroll remain intact.'),
       ])),
-      Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,10,19,16),
-        child:Column(mainAxisSize:MainAxisSize.min,children:[
-          Text(selected.length.toString()+' people selected for '+dayKey(date),
-            style:const TextStyle(color:cyMuted,fontSize:11)),
-          const SizedBox(height:9),
-          SizedBox(width:double.infinity,child:FilledButton.icon(
-            key:const Key('save_assignments'),onPressed:()async{
-              final members=selected.map((id)=>GroupMember(
-                personId:id,role:roles[id]??'member',assignedOn:dayKey(date))).toList();
-              try{
-                if(widget.store is ProductionAppStore){
-                  await (widget.store as ProductionAppStore).saveAssignmentsRemote(widget.groupId,members);
-                }else{widget.store.saveAssignments(widget.groupId,members);}
-                if(context.mounted){toast(context,'Group assignments updated');Navigator.pop(context);}
-              }catch(e){if(context.mounted)toast(context,'Cannot save roles: $e');}
-            },
-            icon:const Icon(Icons.verified_rounded),label:const Text('SAVE GROUP ASSIGNMENTS'))),
-        ])),
+      Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
+        child:SizedBox(width:double.infinity,child:FilledButton.icon(
+          key:const Key('save_assignments'),onPressed:saving?null:()async{
+            setState(()=>saving=true);
+            final links=selected.map((id)=>GroupTeamAssignment(
+              teamId:id,role:roles[id]??'auto',
+              assignedOn:dates[id]??dayKey(DateTime.now()))).toList();
+            try {
+              if(widget.store is ProductionAppStore){
+                await (widget.store as ProductionAppStore)
+                    .saveGroupTeamsRemote(widget.groupId,links);
+              }else{
+                widget.store.saveGroupTeams(widget.groupId,links);
+              }
+              if(context.mounted){
+                toast(context,'Group teams and worker permissions updated');
+                Navigator.pop(context);
+              }
+            }catch(e){
+              if(context.mounted)toast(context,'Cannot assign teams: $e');
+            }finally{if(mounted)setState(()=>saving=false);}
+          },
+          icon:saving?const SizedBox(width:18,height:18,
+            child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):
+              const Icon(Icons.verified_outlined),
+          label:Text(saving?'SAVING...':'SAVE GROUP TEAMS')))),
     ])));
   }
 }

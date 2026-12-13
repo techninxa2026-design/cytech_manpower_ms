@@ -463,6 +463,14 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   @override void deleteGroup(String id) =>
       _background(() => api.request('POST', '/groups/$id/archive'));
 
+  Future<void> saveGroupTeamsRemote(String groupId,
+      List<GroupTeamAssignment> selected) async {
+    if(!isAdmin)throw StateError('Admin access required');
+    await _submit(()=>api.request('PUT','/groups/$groupId/teams',body:{
+      'teams':selected.map((e)=>e.toJson()).toList()
+    }));
+  }
+
   Future<void> saveAssignmentsRemote(String groupId,List<GroupMember> desired) async {
     await _submit(() => api.request('PUT', '/groups/$groupId/assignments', body:{
       'members': desired.map((member)=>member.toJson()).toList(),

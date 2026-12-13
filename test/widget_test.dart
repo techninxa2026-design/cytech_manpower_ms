@@ -73,6 +73,24 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('group team API sends the created Teams and per-team role, not workers',()async{
+    final api=_RecordingManpowerApi();api.token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      await store.saveGroupTeamsRemote('group-qa',[
+        GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-13'),
+        GroupTeamAssignment(teamId:'team-2',role:'engineer',assignedOn:'2026-12-14'),
+      ]);
+      expect(api.lastGroupTeamsPath,'/groups/group-qa/teams');
+      expect(api.lastGroupTeamsRequest?['teams'],[
+        {'teamId':'team-1','role':'auto','assignedOn':'2026-12-13'},
+        {'teamId':'team-2','role':'engineer','assignedOn':'2026-12-14'}
+      ]);
+      expect(api.lastGroupTeamsRequest?.containsKey('members'),isFalse);
+    }finally{store.dispose();}
+  });
+
   test('team save sends permanent selection with Engineer in the same API request',()async{
     final api=_RecordingManpowerApi();api.token='session-test';
     final store=ProductionAppStore(api:api);
@@ -300,21 +318,33 @@ void main(){
     store.setComplaintStatus(group.id,store.complaintsFor(group.id).first.id,'Resolved');
     expect(store.complaintsFor(group.id).first.status,'Resolved');
   });
-  test('offline store supports team creation and role-based group assignment',()async{
-    final store=AppStore();await store.initialize();
-    store.enter(username:'admin');
-    store.saveTeam(name:'New Night Crew',description:'Night shift',members:['fahim','sadia']);
-    expect(store.teams.first.memberIds,contains('sadia'));
-    final id=store.saveGroup(name:'Night Site',description:'Test group');
-    store.saveAssignments(id,[
-      GroupMember(personId:'fahim',role:'supervisor',assignedOn:'2026-11-14'),
-      GroupMember(personId:'sadia',role:'engineer',assignedOn:'2026-11-14')
+  test('offline store links created teams and syncs roles when membership changes',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    store.saveTeam(id:'night-super',name:'Night Supervisor Crew',
+      description:'Night shift',members:['fahim']);
+    store.saveTeam(id:'night-eng',name:'Safety Engineers',
+      description:'Night shift',members:['sadia']);
+    final id=store.saveGroup(name:'Night Site',description:'Team based group');
+    store.saveGroupTeams(id,[
+      GroupTeamAssignment(teamId:'night-super',role:'supervisor',assignedOn:'2026-11-14'),
+      GroupTeamAssignment(teamId:'night-eng',role:'engineer',assignedOn:'2026-11-14')
     ]);
+    expect(store.group(id).teamAssignments.length,2);
     expect(store.group(id).members.length,2);
-    store.demoAs('fahim');
-    expect(store.canPublish(store.group(id)),isTrue);
-    store.demoAs('sadia');
-    expect(store.canComplain(store.group(id)),isTrue);
+    expect(store.group(id).roleOf('fahim'),'supervisor');
+    expect(store.group(id).roleOf('sadia'),'engineer');
+    store.demoAs('fahim');expect(store.canPublish(store.group(id)),isTrue);
+    store.demoAs('sadia');expect(store.canComplain(store.group(id)),isTrue);
+    store.demoAs('admin');
+    store.saveTeam(id:'night-eng',name:'Safety Engineers',
+      description:'Updated team',members:['sadia','imran']);
+    expect(store.group(id).roleOf('imran'),'engineer');
+    store.saveGroupTeams(id,[
+      GroupTeamAssignment(teamId:'night-super',role:'supervisor',assignedOn:'2026-11-14'),
+    ]);
+    expect(store.group(id).members.map((m)=>m.personId),['fahim']);
+    expect(store.group(id).teamAssignments.single.teamId,'night-super');
+    expect(WorkGroup.fromJson(store.group(id).toJson()).teamAssignments.length,1);
   });
   testWidgets('branded splash opens sign-in and bypasses demo authentication',(tester)async{
     final store=AppStore();await store.initialize();
@@ -793,6 +823,8 @@ class _RecordingManpowerApi extends ManpowerApi {
   Completer<Map<String,dynamic>>? nextBootstrap;
   Map<String,dynamic>? lastWorkerRequest;
   Map<String,dynamic>? lastTeamRequest;
+  Map<String,dynamic>? lastGroupTeamsRequest;
+  String? lastGroupTeamsPath;
   Map<String,dynamic>? lastPermanentRequest;
 
   Map<String,dynamic> snapshot()=>{
@@ -827,6 +859,11 @@ class _RecordingManpowerApi extends ManpowerApi {
     if(method=='POST'&&path=='/permanent-work/requests'){
       lastPermanentRequest=Map<String,dynamic>.from(body! as Map);
       return {'count':1};
+    }
+    if(method=='PUT'&&path.startsWith('/groups/')&&path.endsWith('/teams')){
+      lastGroupTeamsPath=path;
+      lastGroupTeamsRequest=Map<String,dynamic>.from(body! as Map);
+      return {'message':'Group teams saved','teamCount':2,'memberCount':3};
     }
     if(method=='POST'&&path=='/teams'){
       lastTeamRequest=Map<String,dynamic>.from(body! as Map);

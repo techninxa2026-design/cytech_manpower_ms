@@ -49,19 +49,32 @@ class GroupMember {
     assignedOn:(m['assignedOn'] ?? dayKey(DateTime.now())) as String);
   Map<String,dynamic> toJson()=>{'personId':personId,'role':role,'assignedOn':assignedOn};
 }
+class GroupTeamAssignment {
+  GroupTeamAssignment({required this.teamId,required this.role,required this.assignedOn});
+  final String teamId,role,assignedOn;
+  factory GroupTeamAssignment.fromJson(Map<String,dynamic> m)=>GroupTeamAssignment(
+    teamId:m['teamId'] as String,role:(m['role']??'auto') as String,
+    assignedOn:(m['assignedOn']??dayKey(DateTime.now())) as String);
+  Map<String,dynamic> toJson()=>{'teamId':teamId,'role':role,'assignedOn':assignedOn};
+}
+
 class WorkGroup {
   WorkGroup({required this.id,required this.name,required this.description,
-    this.imageBase64,required this.members});
+    this.imageBase64,required this.members,this.teamAssignments=const []});
   final String id, name, description;
   final String? imageBase64;
   final List<GroupMember> members;
+  final List<GroupTeamAssignment> teamAssignments;
   factory WorkGroup.fromJson(Map<String,dynamic> m)=>WorkGroup(
     id:m['id'] as String,name:m['name'] as String,
     description:(m['description'] ?? '') as String,
     imageBase64:m['imageBase64'] as String?,
-    members:(m['members'] as List? ?? []).map((e)=>GroupMember.fromJson(Map<String,dynamic>.from(e as Map))).toList());
+    members:(m['members'] as List? ?? []).map((e)=>GroupMember.fromJson(Map<String,dynamic>.from(e as Map))).toList(),
+    teamAssignments:(m['teamAssignments'] as List? ?? [])
+        .map((e)=>GroupTeamAssignment.fromJson(Map<String,dynamic>.from(e as Map))).toList());
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
-    'imageBase64':imageBase64,'members':members.map((e)=>e.toJson()).toList()};
+    'imageBase64':imageBase64,'members':members.map((e)=>e.toJson()).toList(),
+    'teamAssignments':teamAssignments.map((e)=>e.toJson()).toList()};
   String roleOf(String userId) {
     for(final m in members){if(m.personId==userId)return m.role;}
     return '';
@@ -437,14 +450,24 @@ class AppStore extends ChangeNotifier {
       permanentEngineerId:permanent.isEmpty?null:(permanentEngineerId??old?.permanentEngineerId));
     final index=teams.indexWhere((t)=>t.id==id);
     if(index<0){teams.insert(0,item);}else{teams[index]=item;}
+    for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==item.id)).toList()){
+      saveGroupTeams(g.id,g.teamAssignments);
+    }
     changed();
   }
-  void deleteTeam(String id){teams.removeWhere((t)=>t.id==id);changed();}
+  void deleteTeam(String id){
+    teams.removeWhere((t)=>t.id==id);
+    for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==id)).toList()){
+      saveGroupTeams(g.id,g.teamAssignments.where((t)=>t.teamId!=id).toList());
+    }
+    changed();
+  }
   String saveGroup({String? id,required String name,required String description,String? imageBase64}){
     final key=id??newId();
     final old=id==null?null:group(id);
     final item=WorkGroup(id:key,name:name.trim(),description:description.trim(),
-      imageBase64:imageBase64??old?.imageBase64,members:old?.members??[]);
+      imageBase64:imageBase64??old?.imageBase64,members:old?.members??[],
+      teamAssignments:old?.teamAssignments??[]);
     final index=groups.indexWhere((x)=>x.id==key);
     if(index<0){groups.insert(0,item);}else{groups[index]=item;}
     changed();return key;
@@ -464,10 +487,45 @@ class AppStore extends ChangeNotifier {
     events.removeWhere((e)=>e.groupId==id);
     complaints.removeWhere((e)=>e.groupId==id);changed();
   }
+  // Demo/offline mode mirrors server-side team-to-group authorization.
+  // Legacy per-person assignments remain until the Admin explicitly links a team.
+  void saveGroupTeams(String groupId,List<GroupTeamAssignment> links){
+    if(!isAdmin)throw StateError('Admin access required');
+    final i=groups.indexWhere((g)=>g.id==groupId);
+    if(i<0)throw StateError('Group not found');
+    final distinct=links.map((x)=>x.teamId).toSet();
+    if(distinct.length!=links.length||links.any((x)=>
+       !teams.any((t)=>t.id==x.teamId)||!
+       ['auto','member','supervisor','engineer'].contains(x.role)))
+      throw StateError('Select valid existing teams without duplicates');
+    final desired=<String,GroupMember>{};
+    int priority(String role)=>role=='engineer'?3:role=='supervisor'?2:1;
+    for(final link in links){
+      final team=teams.firstWhere((t)=>t.id==link.teamId);
+      for(final id in team.memberIds){
+        final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
+        if(match.isEmpty)continue;
+        final candidate=match.first;
+        final role=link.role=='auto'?
+          (['member','supervisor','engineer'].contains(candidate.requestedRole)
+            ?candidate.requestedRole:'member'):link.role;
+        final old=desired[id];
+        if(old==null||priority(role)>priority(old.role))
+          desired[id]=GroupMember(personId:id,role:role,assignedOn:link.assignedOn);
+      }
+    }
+    final group=groups[i];
+    groups[i]=WorkGroup(id:group.id,name:group.name,description:group.description,
+      imageBase64:group.imageBase64,members:desired.values.toList(),
+      teamAssignments:List.unmodifiable(links));
+    changed();
+  }
+
   void saveAssignments(String groupId,List<GroupMember> members){
     final i=groups.indexWhere((x)=>x.id==groupId);if(i<0)return;
     final g=groups[i];
     groups[i]=WorkGroup(id:g.id,name:g.name,description:g.description,imageBase64:g.imageBase64,
+      teamAssignments:g.teamAssignments,
       members:members.fold<List<GroupMember>>([], (acc,m){
         acc.removeWhere((e)=>e.personId==m.personId);
         acc.add(m);return acc;

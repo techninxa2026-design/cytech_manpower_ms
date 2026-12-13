@@ -516,7 +516,7 @@ class _GroupRoomState extends State<GroupRoom>{
       const Text('ASSIGNED TO THIS GROUP',style:TextStyle(color:cyOrange,
         fontSize:10,letterSpacing:1.4,fontWeight:FontWeight.w900)),
       const SizedBox(height:8),
-      const Text('Group people.',style:TextStyle(color:cyNavy,
+      const Text('Teams and people.',style:TextStyle(color:cyNavy,
         fontSize:23,fontWeight:FontWeight.w900)),
       const SizedBox(height:7),
       Text(g.members.length.toString()+' assigned people can access this conversation.',
@@ -524,11 +524,26 @@ class _GroupRoomState extends State<GroupRoom>{
       if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:15),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           onPressed:()=>navigate(AssignmentEditor(store:s,groupId:g.id)),
-          icon:const Icon(Icons.person_add_alt_1_rounded),
-          label:const Text('MANAGE ASSIGNED MEMBERS')))),
+          icon:const Icon(Icons.groups_2_outlined),
+          label:const Text('MANAGE ASSIGNED TEAMS')))),
+      const SizedBox(height:13),
+      if(s.isAdmin&&g.teamAssignments.isNotEmpty)...[
+        SectionTitle('Linked teams',action:'${g.teamAssignments.length} TEAMS'),
+        for(final link in g.teamAssignments)Padding(
+          padding:const EdgeInsets.only(bottom:8),
+          child:CyCard(child:Row(children:[
+            const Icon(Icons.groups_rounded,color:cyOrange),
+            const SizedBox(width:10),
+            Expanded(child:Text(
+              s.teams.where((t)=>t.id==link.teamId).map((t)=>t.name)
+                .firstOrNull??'Team removed',
+              style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy))),
+            StatusPill(link.role.toUpperCase())
+          ]))),
+      ],
       const SizedBox(height:17),
       if(g.members.isEmpty)const EmptyPanel(title:'No members assigned',
-        message:'Add people from one or more teams.'),
+        message:'Choose one or more existing teams to populate this group.'),
       for(final a in g.members)Padding(padding:const EdgeInsets.only(bottom:8),
         child:CyCard(child:Row(children:[
           PersonAvatar(s.person(a.personId)),const SizedBox(width:11),
