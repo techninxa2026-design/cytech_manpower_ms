@@ -450,9 +450,18 @@ class AppStore extends ChangeNotifier {
       permanentEngineerId:permanent.isEmpty?null:(permanentEngineerId??old?.permanentEngineerId));
     final index=teams.indexWhere((t)=>t.id==id);
     if(index<0){teams.insert(0,item);}else{teams[index]=item;}
+    for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==item.id)).toList()){
+      saveGroupTeams(g.id,g.teamAssignments);
+    }
     changed();
   }
-  void deleteTeam(String id){teams.removeWhere((t)=>t.id==id);changed();}
+  void deleteTeam(String id){
+    teams.removeWhere((t)=>t.id==id);
+    for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==id)).toList()){
+      saveGroupTeams(g.id,g.teamAssignments.where((t)=>t.teamId!=id).toList());
+    }
+    changed();
+  }
   String saveGroup({String? id,required String name,required String description,String? imageBase64}){
     final key=id??newId();
     final old=id==null?null:group(id);
@@ -478,10 +487,45 @@ class AppStore extends ChangeNotifier {
     events.removeWhere((e)=>e.groupId==id);
     complaints.removeWhere((e)=>e.groupId==id);changed();
   }
+  // Demo/offline mode mirrors server-side team-to-group authorization.
+  // Legacy per-person assignments remain until the Admin explicitly links a team.
+  void saveGroupTeams(String groupId,List<GroupTeamAssignment> links){
+    if(!isAdmin)throw StateError('Admin access required');
+    final i=groups.indexWhere((g)=>g.id==groupId);
+    if(i<0)throw StateError('Group not found');
+    final distinct=links.map((x)=>x.teamId).toSet();
+    if(distinct.length!=links.length||links.any((x)=>
+       !teams.any((t)=>t.id==x.teamId)||!
+       ['auto','member','supervisor','engineer'].contains(x.role)))
+      throw StateError('Select valid existing teams without duplicates');
+    final desired=<String,GroupMember>{};
+    int priority(String role)=>role=='engineer'?3:role=='supervisor'?2:1;
+    for(final link in links){
+      final team=teams.firstWhere((t)=>t.id==link.teamId);
+      for(final id in team.memberIds){
+        final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
+        if(match.isEmpty)continue;
+        final candidate=match.first;
+        final role=link.role=='auto'?
+          (['member','supervisor','engineer'].contains(candidate.requestedRole)
+            ?candidate.requestedRole:'member'):link.role;
+        final old=desired[id];
+        if(old==null||priority(role)>priority(old.role))
+          desired[id]=GroupMember(personId:id,role:role,assignedOn:link.assignedOn);
+      }
+    }
+    final group=groups[i];
+    groups[i]=WorkGroup(id:group.id,name:group.name,description:group.description,
+      imageBase64:group.imageBase64,members:desired.values.toList(),
+      teamAssignments:List.unmodifiable(links));
+    changed();
+  }
+
   void saveAssignments(String groupId,List<GroupMember> members){
     final i=groups.indexWhere((x)=>x.id==groupId);if(i<0)return;
     final g=groups[i];
     groups[i]=WorkGroup(id:g.id,name:g.name,description:g.description,imageBase64:g.imageBase64,
+      teamAssignments:g.teamAssignments,
       members:members.fold<List<GroupMember>>([], (acc,m){
         acc.removeWhere((e)=>e.personId==m.personId);
         acc.add(m);return acc;
