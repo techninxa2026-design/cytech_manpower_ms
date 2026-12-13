@@ -411,15 +411,21 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
 
   Future<void> saveTeamRemote({String? id, required String name,
-      required String description, required List<String> members}) async {
+      required String description, required List<String> members,
+      List<String>? permanentMembers,String? permanentEngineerId}) async {
     await _submit(() => api.request('POST', '/teams', body: {
-      'id': id, 'name': name, 'description': description, 'memberIds': members
+      'id': id, 'name': name, 'description': description, 'memberIds': members,
+      'permanentMemberIds':permanentMembers,
+      'permanentEngineerId':permanentEngineerId,
     }));
   }
   @override void saveTeam({String? id, required String name,
-      required String description, required List<String> members}) {
+      required String description, required List<String> members,
+      List<String>? permanentMembers,String? permanentEngineerId}) {
     _background(() => api.request('POST', '/teams', body: {
-      'id': id, 'name': name, 'description': description, 'memberIds': members
+      'id': id, 'name': name, 'description': description, 'memberIds': members,
+      'permanentMemberIds':permanentMembers,
+      'permanentEngineerId':permanentEngineerId,
     }));
   }
   Future<void> deleteTeamRemote(String id) async =>
@@ -545,8 +551,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     await _submit(() => api.request('POST','/notices',body:{
       'company':company,'location':location,'date':dayKey(date),
       'teamId':teamId,'reportingTime':reportingTime,
-      'memberIds':memberIds,'instructions':instructions,
-      'permanentMemberIds':permanentMemberIds
+      'memberIds':memberIds,'instructions':instructions
     }));
   }
 
