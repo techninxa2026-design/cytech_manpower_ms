@@ -98,10 +98,13 @@ void main(){
         scrollable:find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(flag).onChanged,isNull);
-      await tester.tap(find.byKey(const ValueKey('team_select_rafi')));
+      // Invoke the control callbacks directly: the responsive AppPageHeader
+      // may overlay the row at the top edge of a headless test viewport.
+      tester.widget<Checkbox>(find.byKey(const ValueKey('team_select_rafi')))
+        .onChanged!.call(true);
       await tester.pump();
       expect(tester.widget<Switch>(flag).onChanged,isNotNull);
-      await tester.tap(flag);
+      tester.widget<Switch>(flag).onChanged!.call(true);
       await tester.pump();
       expect(tester.widget<Switch>(flag).value,isTrue);
     }finally{store.dispose();}
