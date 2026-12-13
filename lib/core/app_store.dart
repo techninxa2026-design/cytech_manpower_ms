@@ -49,19 +49,32 @@ class GroupMember {
     assignedOn:(m['assignedOn'] ?? dayKey(DateTime.now())) as String);
   Map<String,dynamic> toJson()=>{'personId':personId,'role':role,'assignedOn':assignedOn};
 }
+class GroupTeamAssignment {
+  GroupTeamAssignment({required this.teamId,required this.role,required this.assignedOn});
+  final String teamId,role,assignedOn;
+  factory GroupTeamAssignment.fromJson(Map<String,dynamic> m)=>GroupTeamAssignment(
+    teamId:m['teamId'] as String,role:(m['role']??'auto') as String,
+    assignedOn:(m['assignedOn']??dayKey(DateTime.now())) as String);
+  Map<String,dynamic> toJson()=>{'teamId':teamId,'role':role,'assignedOn':assignedOn};
+}
+
 class WorkGroup {
   WorkGroup({required this.id,required this.name,required this.description,
-    this.imageBase64,required this.members});
+    this.imageBase64,required this.members,this.teamAssignments=const []});
   final String id, name, description;
   final String? imageBase64;
   final List<GroupMember> members;
+  final List<GroupTeamAssignment> teamAssignments;
   factory WorkGroup.fromJson(Map<String,dynamic> m)=>WorkGroup(
     id:m['id'] as String,name:m['name'] as String,
     description:(m['description'] ?? '') as String,
     imageBase64:m['imageBase64'] as String?,
-    members:(m['members'] as List? ?? []).map((e)=>GroupMember.fromJson(Map<String,dynamic>.from(e as Map))).toList());
+    members:(m['members'] as List? ?? []).map((e)=>GroupMember.fromJson(Map<String,dynamic>.from(e as Map))).toList(),
+    teamAssignments:(m['teamAssignments'] as List? ?? [])
+        .map((e)=>GroupTeamAssignment.fromJson(Map<String,dynamic>.from(e as Map))).toList());
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
-    'imageBase64':imageBase64,'members':members.map((e)=>e.toJson()).toList()};
+    'imageBase64':imageBase64,'members':members.map((e)=>e.toJson()).toList(),
+    'teamAssignments':teamAssignments.map((e)=>e.toJson()).toList()};
   String roleOf(String userId) {
     for(final m in members){if(m.personId==userId)return m.role;}
     return '';
@@ -444,7 +457,8 @@ class AppStore extends ChangeNotifier {
     final key=id??newId();
     final old=id==null?null:group(id);
     final item=WorkGroup(id:key,name:name.trim(),description:description.trim(),
-      imageBase64:imageBase64??old?.imageBase64,members:old?.members??[]);
+      imageBase64:imageBase64??old?.imageBase64,members:old?.members??[],
+      teamAssignments:old?.teamAssignments??[]);
     final index=groups.indexWhere((x)=>x.id==key);
     if(index<0){groups.insert(0,item);}else{groups[index]=item;}
     changed();return key;
