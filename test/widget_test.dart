@@ -91,6 +91,92 @@ void main(){
     }finally{store.dispose();}
   });
 
+  testWidgets('group picker selects created Teams, not individual workers',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    final id=store.saveGroup(name:'New Assignment Site',description:'Team linkage');
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:AssignmentEditor(store:store,groupId:id)));
+      await tester.pumpAndSettle();
+      expect(find.text('SELECT CREATED TEAMS'),findsOneWidget);
+      expect(find.byKey(const ValueKey('select_group_team_team-1')),findsOneWidget);
+      expect(find.byKey(const Key('team_select_ayesha')),findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.tap(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_assignments')));
+      await tester.tap(find.byKey(const Key('save_assignments')));
+      await tester.pumpAndSettle();
+      expect(store.group(id).teamAssignments.single.teamId,'team-1');
+      expect(store.group(id).members.map((m)=>m.personId).toSet(),
+        {'ayesha','fahim','nabila','rafi'});
+    }finally{store.dispose();}
+  });
+
+  testWidgets('empty Team selection cannot erase legacy group access',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final before=store.group('group-1').members.map((m)=>m.personId).toSet();
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:AssignmentEditor(store:store,groupId:'group-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_assignments')));
+      await tester.tap(find.byKey(const Key('save_assignments')));
+      await tester.pump();
+      expect(store.group('group-1').teamAssignments,isEmpty);
+      expect(store.group('group-1').members.map((m)=>m.personId).toSet(),before);
+      expect(find.text('Select at least one created Team before saving.'),findsOneWidget);
+    }finally{store.dispose();}
+  });
+
+  testWidgets('replacing legacy assignments must be confirmed',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:AssignmentEditor(store:store,groupId:'group-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.tap(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_assignments')));
+      await tester.tap(find.byKey(const Key('save_assignments')));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace individual group assignments?'),findsOneWidget);
+      expect(store.group('group-2').teamAssignments,isEmpty);
+      await tester.tap(find.text('CANCEL'));
+      await tester.pumpAndSettle();
+      expect(store.group('group-2').teamAssignments,isEmpty);
+      await tester.tap(find.byKey(const Key('save_assignments')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONFIRM CHANGES'));
+      await tester.pumpAndSettle();
+      expect(store.group('group-2').teamAssignments.single.teamId,'team-1');
+    }finally{store.dispose();}
+  });
+
+  testWidgets('removing every linked Team requires confirmation',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    store.saveGroupTeams('group-2',[
+      GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-13')
+    ]);
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:AssignmentEditor(store:store,groupId:'group-2')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.tap(find.byKey(const ValueKey('select_group_team_team-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('save_assignments')));
+      await tester.tap(find.byKey(const Key('save_assignments')));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove all assigned teams?'),findsOneWidget);
+      expect(store.group('group-2').teamAssignments.length,1);
+      await tester.tap(find.text('CANCEL'));
+      await tester.pumpAndSettle();
+      expect(store.group('group-2').teamAssignments.length,1);
+    }finally{store.dispose();}
+  });
+
   test('team save sends permanent selection with Engineer in the same API request',()async{
     final api=_RecordingManpowerApi();api.token='session-test';
     final store=ProductionAppStore(api:api);
