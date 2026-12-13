@@ -48,19 +48,19 @@ If the alias is different for an existing keystore, use that exact alias. Do not
 
 ## Build and publish
 
-The current app version is `1.4.2+8`. After `.github/workflows/android-release.yml` is on `main` and the four secrets are configured, run:
+The current app version is `1.4.7+13`. After `.github/workflows/android-release.yml` is on `main` and the four secrets are configured, run:
 
 ```bash
 gh workflow run android-release.yml \
   --repo techninxa2026-design/cytech_manpower_ms \
   --ref main \
-  -f release_tag=v1.4.2
+  -f release_tag=v1.4.7
 
 gh run list --repo techninxa2026-design/cytech_manpower_ms \
   --workflow android-release.yml --limit 1
 ```
 
-Wait for the release job to complete successfully. It verifies the APK signature and publishes both `cytech-manpower.apk` and its `cytech-manpower.apk.sha256` checksum. A tag is published only once; bump both the version name and build number in `pubspec.yaml` (for example, `1.4.3+9`) before creating a later release.
+Wait for the release job to complete successfully. It verifies the APK signature and publishes both `cytech-manpower.apk` and its `cytech-manpower.apk.sha256` checksum. A tag is published only once; bump both the version name and build number in `pubspec.yaml` (for example, `1.4.8+14`) before creating a later release.
 
 ## Install that release on the Cytech web host
 
@@ -69,7 +69,7 @@ Run on Kali after the GitHub release is complete. It verifies the GitHub checksu
 ```bash
 set -euo pipefail
 
-release_tag="v1.4.2"
+release_tag="v1.4.7"
 repo="techninxa2026-design/cytech_manpower_ms"
 container="techninxa_web-app-1"
 tmp_dir="$(mktemp -d)"
