@@ -398,6 +398,68 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
     if(chosen!=null&&mounted)setState(()=>dates[teamId]=dayKey(chosen));
   }
 
+  Future<void> _saveTeamSelection() async {
+    if(saving)return;
+    final group=widget.store.group(widget.groupId);
+    final previouslyLinked=group.teamAssignments.map((link)=>link.teamId).toSet();
+
+    // Never turn an unchanged legacy roster into an empty group.
+    if(selected.isEmpty&&previouslyLinked.isEmpty){
+      toast(context,'Select at least one created Team before saving.');
+      return;
+    }
+
+    final removedCount=previouslyLinked.difference(selected).length;
+    final replacingManualRoster=previouslyLinked.isEmpty&&group.members.isNotEmpty;
+    if(replacingManualRoster||removedCount>0){
+      final title=replacingManualRoster
+          ?'Replace individual group assignments?'
+          :selected.isEmpty
+              ?'Remove all assigned teams?'
+              :'Remove ${removedCount} linked team${removedCount==1?"":"s"}?';
+      final detail=replacingManualRoster
+          ?'This group has ${group.members.length} individually assigned people. Linking Teams will replace its live roster with active workers in those Teams. Attendance and payroll history will remain.'
+          :selected.isEmpty
+              ?'This will remove all linked Teams and revoke current worker access to this group. Attendance and payroll history will remain.'
+              :'Workers not present in another linked Team will lose access to this group. Attendance and payroll history will remain.';
+      final confirmed=await showDialog<bool>(
+        context:context,
+        builder:(dialogContext)=>AlertDialog(
+          title:Text(title),
+          content:Text(detail),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(dialogContext,false),
+              child:const Text('CANCEL')),
+            FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),
+              child:const Text('CONFIRM CHANGES')),
+          ],
+        ),
+      );
+      if(confirmed!=true||!mounted)return;
+    }
+
+    setState(()=>saving=true);
+    final links=selected.map((id)=>GroupTeamAssignment(
+      teamId:id,role:roles[id]??'auto',
+      assignedOn:dates[id]??dayKey(DateTime.now()))).toList();
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore)
+            .saveGroupTeamsRemote(widget.groupId,links);
+      }else{
+        widget.store.saveGroupTeams(widget.groupId,links);
+      }
+      if(mounted){
+        toast(context,'Group teams and worker permissions updated');
+        Navigator.pop(context);
+      }
+    }catch(e){
+      if(mounted)toast(context,'Cannot assign teams: $e');
+    }finally{
+      if(mounted)setState(()=>saving=false);
+    }
+  }
+
   @override Widget build(BuildContext context){
     if(!widget.store.isAdmin)return const Scaffold(body:Center(
       child:Text('Administrator access required')));
@@ -405,9 +467,13 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
     final filtered=widget.store.teams.where((t)=>
       t.name.toLowerCase().contains(search.text.toLowerCase())||
       t.description.toLowerCase().contains(search.text.toLowerCase())).toList();
+    // Match server reconciliation: inactive/deleted/Admin accounts do not get access.
+    final eligibleWorkerIds=widget.store.people
+        .where((person)=>person.isActive&&!person.isDeleted&&!person.isAdmin)
+        .map((person)=>person.id).toSet();
     final totalWorkers=<String>{};
     for(final team in widget.store.teams.where((t)=>selected.contains(t.id))){
-      totalWorkers.addAll(team.memberIds);
+      totalWorkers.addAll(team.memberIds.where(eligibleWorkerIds.contains));
     }
     return Scaffold(body:SafeArea(child:Column(children:[
       AppPageHeader(title:'Assign existing teams',subtitle:group.name),
@@ -452,7 +518,7 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
                   Text(team.name,style:const TextStyle(
                     color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
                   const SizedBox(height:4),
-                  Text('${team.memberIds.length} registered workers',
+                  Text('${team.memberIds.where(eligibleWorkerIds.contains).toSet().length} active workers',
                     style:const TextStyle(color:cyMuted,fontSize:11))
                 ])),
                 Icon(selected.contains(team.id)?Icons.check_circle_rounded:
@@ -497,26 +563,7 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          key:const Key('save_assignments'),onPressed:saving?null:()async{
-            setState(()=>saving=true);
-            final links=selected.map((id)=>GroupTeamAssignment(
-              teamId:id,role:roles[id]??'auto',
-              assignedOn:dates[id]??dayKey(DateTime.now()))).toList();
-            try {
-              if(widget.store is ProductionAppStore){
-                await (widget.store as ProductionAppStore)
-                    .saveGroupTeamsRemote(widget.groupId,links);
-              }else{
-                widget.store.saveGroupTeams(widget.groupId,links);
-              }
-              if(context.mounted){
-                toast(context,'Group teams and worker permissions updated');
-                Navigator.pop(context);
-              }
-            }catch(e){
-              if(context.mounted)toast(context,'Cannot assign teams: $e');
-            }finally{if(mounted)setState(()=>saving=false);}
-          },
+          key:const Key('save_assignments'),onPressed:saving?null:_saveTeamSelection,
           icon:saving?const SizedBox(width:18,height:18,
             child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):
               const Icon(Icons.verified_outlined),
