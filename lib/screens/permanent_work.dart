@@ -81,7 +81,7 @@ class _PermanentWorkCenterState extends State<PermanentWorkCenter> {
           Text('Protect your permanent crew.',style:TextStyle(color:Colors.white,
             fontSize:21,fontWeight:FontWeight.w900)),
           SizedBox(height:7),
-          Text('Outside companies or different worksites require a '
+          Text('Another publisher requesting different company or site work requires a '
             'single-use approval from the owning Engineer before booking. '
             'The approval is bound to the exact worker, location and date.',
             style:TextStyle(color:Color(0xFFCBDBE3),fontSize:12,height:1.5))
@@ -107,9 +107,14 @@ class _PermanentWorkCenterState extends State<PermanentWorkCenter> {
                 const StatusPill('PERMANENT'),
               ]),
               const SizedBox(height:6),
-              Text(item['company']?.toString()??'',style:const TextStyle(fontWeight:FontWeight.w700)),
-              Text(item['location']?.toString()??'',style:const TextStyle(color:cyMuted,fontSize:12)),
-              if(store.hasEngineerRole&&!store.isAdmin)Align(
+              Text(item['teamName']?.toString()??item['company']?.toString()??'',
+                style:const TextStyle(fontWeight:FontWeight.w700)),
+              if(item['teamId']==null)
+                Text(item['location']?.toString()??'',
+                  style:const TextStyle(color:cyMuted,fontSize:12))
+              else const Text('Permanent is managed by Admin in Edit Team.',
+                style:TextStyle(fontSize:11,color:cyMuted)),
+              if(item['teamId']==null&&store.hasEngineerRole&&!store.isAdmin)Align(
                 alignment:Alignment.centerRight,
                 child:TextButton.icon(key:ValueKey('release_permanent_${item['workerId']}'),
                   onPressed:()=>_release(item),icon:const Icon(Icons.lock_open_outlined),

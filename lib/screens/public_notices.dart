@@ -164,7 +164,6 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
   final company=TextEditingController(),location=TextEditingController(),
     instructions=TextEditingController(),search=TextEditingController();
   final selected=<String>{};
-  final markPermanent=<String>{};
   DateTime date=DateTime.now();
   TimeOfDay time=const TimeOfDay(hour:8,minute:0);
   String teamFilter='';
@@ -240,7 +239,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
           items:ownedTeams.map((t)=>DropdownMenuItem(
             value:t.id,child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
           onChanged:(v)=>setState((){
-            selected.clear();markPermanent.clear();
+            selected.clear();
             teamFilter=v??'';
           })),
         const SizedBox(height:9),
@@ -253,24 +252,15 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
         for(final p in people)Padding(padding:const EdgeInsets.only(bottom:8),
           child:CyCard(
             color:selected.contains(p.id)?const Color(0xFFFFF8F4):Colors.white,
-            onTap:()=>setState((){if(!selected.add(p.id)){selected.remove(p.id);markPermanent.remove(p.id);}}),
+            onTap:()=>setState((){if(!selected.add(p.id)){selected.remove(p.id);}}),
             child:Row(children:[
               PersonAvatar(p),const SizedBox(width:10),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(p.name,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w900,color:cyNavy)),
                 Text('@'+p.username,style:const TextStyle(color:cyMuted,fontSize:10))
               ])),
-              if(store.hasEngineerRole&&!store.isAdmin&&store is ProductionAppStore)
-                Column(mainAxisSize:MainAxisSize.min,children:[
-                  Checkbox(key:ValueKey('permanent_flag_${p.id}'),
-                    value:markPermanent.contains(p.id),
-                    onChanged:selected.contains(p.id)?(v)=>setState((){
-                      if(v==true){markPermanent.add(p.id);}else{markPermanent.remove(p.id);}
-                    }):null,activeColor:const Color(0xFF176A5C)),
-                  const Text('PERMANENT',style:TextStyle(
-                    fontWeight:FontWeight.w800,fontSize:8,color:Color(0xFF176A5C))),
-                ])
-              else Icon(selected.contains(p.id)?Icons.check_box_rounded:Icons.check_box_outline_blank_rounded,
+              Icon(selected.contains(p.id)?Icons.check_box_rounded:
+                Icons.check_box_outline_blank_rounded,
                 color:selected.contains(p.id)?cyOrange:cyMuted),
             ]))),
       ])),
@@ -311,8 +301,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
                 if(store is ProductionAppStore){
                   await store.createWorkNoticeRemote(company:company.text,location:location.text,date:date,
                     reportingTime:formattedTime,memberIds:selected.toList(),
-                    teamId:effectiveTeamId,instructions:instructions.text,
-                    permanentMemberIds:markPermanent.where(selected.contains).toList());
+                    teamId:effectiveTeamId,instructions:instructions.text);
                 }else{
                   store.createWorkNotice(company:company.text,location:location.text,date:date,
                     reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);

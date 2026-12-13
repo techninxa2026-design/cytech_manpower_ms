@@ -81,12 +81,17 @@ class TeamDetail extends StatelessWidget{
 
 class TeamEditor extends StatefulWidget{
   const TeamEditor({super.key,required this.store,this.teamId});
-  final AppStore store;final String? teamId;
+  final AppStore store;
+  final String? teamId;
   @override State<TeamEditor> createState()=>_TeamEditorState();
 }
+
 class _TeamEditorState extends State<TeamEditor>{
   late final TextEditingController name,description,search;
-  late final Set<String> members;
+  late final Set<String> members,permanentMembers;
+  String? responsibleEngineerId;
+  bool saving=false;
+
   @override void initState(){
     super.initState();
     final old=widget.teamId==null?null:widget.store.team(widget.teamId!);
@@ -94,15 +99,80 @@ class _TeamEditorState extends State<TeamEditor>{
     description=TextEditingController(text:old?.description??'');
     search=TextEditingController();
     members=(old?.memberIds??[]).toSet();
+    permanentMembers=(old?.permanentMemberIds??[]).toSet();
+    responsibleEngineerId=old?.permanentEngineerId;
   }
-  @override void dispose(){name.dispose();description.dispose();search.dispose();super.dispose();}
+
+  @override void dispose(){
+    name.dispose();description.dispose();search.dispose();super.dispose();
+  }
+
+  bool _engineerCandidate(Person p)=>p.isActive&&!p.isDeleted&&!p.isAdmin&&
+    (p.requestedRole=='engineer'||widget.store.groups.any(
+      (g)=>g.roleOf(p.id)=='engineer'));
+
+  void _toggleMember(String id,bool selected){
+    setState((){
+      if(selected){members.add(id);}else{
+        members.remove(id);
+        permanentMembers.remove(id);
+        if(responsibleEngineerId==id)responsibleEngineerId=null;
+      }
+    });
+  }
+
+  void _togglePermanent(String id,bool permanent){
+    setState((){
+      if(permanent){permanentMembers.add(id);}else{permanentMembers.remove(id);}
+      if(permanent&&responsibleEngineerId==null){
+        final candidates=widget.store.people.where((p)=>
+          members.contains(p.id)&&_engineerCandidate(p)&&!permanentMembers.contains(p.id)).toList();
+        if(candidates.length==1)responsibleEngineerId=candidates.single.id;
+      }
+    });
+  }
+
+  Future<void> _save()async{
+    if(saving)return;
+    if(name.text.trim().isEmpty){toast(context,'Please enter a team name');return;}
+    if(members.isEmpty){toast(context,'Select at least one team member');return;}
+    if(permanentMembers.isNotEmpty&&
+      (responsibleEngineerId==null||!members.contains(responsibleEngineerId)||
+        permanentMembers.contains(responsibleEngineerId))){
+      toast(context,'Select the responsible Engineer from the team. The Engineer cannot be their own permanent worker.');
+      return;
+    }
+    setState(()=>saving=true);
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).saveTeamRemote(
+          id:widget.teamId,name:name.text,description:description.text,
+          members:members.toList(),permanentMembers:permanentMembers.toList(),
+          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+      }else{
+        widget.store.saveTeam(id:widget.teamId,name:name.text,
+          description:description.text,members:members.toList(),
+          permanentMembers:permanentMembers.toList(),
+          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+      }
+      if(mounted){toast(context,'Team and permanent workers saved');Navigator.pop(context);}
+    }catch(e){if(mounted)toast(context,'Could not save team: $e');}
+    finally{if(mounted)setState(()=>saving=false);}
+  }
+
   @override Widget build(BuildContext context){
-    if(!widget.store.isAdmin)return const Scaffold(body:Center(child:Text('Admin access required')));
+    if(!widget.store.isAdmin)return const Scaffold(body:Center(
+      child:Text('Admin access required')));
     final people=widget.store.people.where((p)=>!p.isAdmin&&!p.isDeleted&&p.isActive&&
       (p.name.toLowerCase().contains(search.text.toLowerCase())||
        p.username.toLowerCase().contains(search.text.toLowerCase()))).toList();
+    final ownerCandidates=widget.store.people.where((p)=>
+      members.contains(p.id)&&_engineerCandidate(p)&&!permanentMembers.contains(p.id)).toList();
+    final ownerValue=ownerCandidates.any((p)=>p.id==responsibleEngineerId)
+      ?responsibleEngineerId:null;
     return Scaffold(body:SafeArea(child:Column(children:[
-      AppPageHeader(title:widget.teamId==null?'Create new team':'Edit team',subtitle:'WORKFORCE MANAGEMENT'),
+      AppPageHeader(title:widget.teamId==null?'Create new team':'Edit team',
+        subtitle:'WORKFORCE MANAGEMENT'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
         Container(padding:const EdgeInsets.all(19),decoration:BoxDecoration(
           color:cyNavy,borderRadius:BorderRadius.circular(20)),
@@ -114,9 +184,9 @@ class _TeamEditorState extends State<TeamEditor>{
               Text('BUILD YOUR CREW',style:TextStyle(color:cyOrange,
                 fontWeight:FontWeight.w900,fontSize:10,letterSpacing:1.5)),
               SizedBox(height:5),
-              Text('Organize one or more registered people into a reusable workforce team.',
+              Text('Select each worker and decide whether they are permanent for this team.',
                 style:TextStyle(color:Colors.white,fontSize:12,height:1.5))
-            ])),
+            ]))
           ])),
         const FormLabel('Team name'),
         TextField(key:const Key('team_name'),controller:name,
@@ -124,45 +194,66 @@ class _TeamEditorState extends State<TeamEditor>{
         const FormLabel('Description'),
         TextField(controller:description,minLines:2,maxLines:3,
           decoration:const InputDecoration(hintText:'What does this team handle?')),
-        SectionTitle('Select registered members',action:members.length.toString()+' SELECTED'),
+        SectionTitle('Select registered members',action:
+          '${members.length} SELECTED · ${permanentMembers.length} PERMANENT'),
         TextField(controller:search,onChanged:(_)=>setState((){}),
           decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
             hintText:'Search by name or username')),
         const SizedBox(height:10),
         for(final p in people)
-          Padding(padding:const EdgeInsets.only(bottom:7),child:CyCard(
-            color:members.contains(p.id)?const Color(0xFFFFF8F4):Colors.white,
-            onTap:()=>setState((){members.contains(p.id)?members.remove(p.id):members.add(p.id);}),
-            child:Row(children:[
-              PersonAvatar(p),const SizedBox(width:11),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(p.name,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12,color:cyNavy)),
-                Text('@'+p.username,style:const TextStyle(color:cyMuted,fontSize:10))
-              ])),
-              Icon(members.contains(p.id)?Icons.check_box_rounded:Icons.check_box_outline_blank_rounded,
-                color:members.contains(p.id)?cyOrange:cyMuted),
+          Padding(padding:const EdgeInsets.only(bottom:8),child:CyCard(
+            color:members.contains(p.id)?const Color(0xFFF0F9F4):Colors.white,
+            child:Column(children:[
+              Row(children:[
+                PersonAvatar(p),const SizedBox(width:10),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(p.name,style:const TextStyle(fontWeight:FontWeight.w900,
+                    fontSize:12,color:cyNavy)),
+                  Text('@${p.username}',style:const TextStyle(color:cyMuted,fontSize:10))
+                ])),
+                Checkbox(key:ValueKey('team_select_${p.id}'),
+                  value:members.contains(p.id),activeColor:cyOrange,
+                  onChanged:(v)=>_toggleMember(p.id,v==true)),
+              ]),
+              Row(children:[
+                const Icon(Icons.lock_outline_rounded,
+                  size:17,color:Color(0xFF176A5C)),
+                const SizedBox(width:8),
+                const Expanded(child:Text('Permanent worker for this team',
+                  style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,
+                    color:Color(0xFF176A5C)))),
+                Switch.adaptive(key:ValueKey('team_permanent_${p.id}'),
+                  value:permanentMembers.contains(p.id),
+                  onChanged:members.contains(p.id)?(v)=>_togglePermanent(p.id,v):null),
+              ]),
             ]))),
         if(people.isEmpty)const EmptyPanel(title:'No matching users',
-          message:'Create a worker account in Accounts, then return to add them to this team.'),
+          message:'Create a worker account in Accounts, then return to this team.'),
+        if(permanentMembers.isNotEmpty)...[
+          const FormLabel('Responsible Engineer *'),
+          DropdownButtonFormField<String>(
+            key:ValueKey('team_engineer_${members.length}_${ownerValue??'none'}'),
+            initialValue:ownerValue,
+            isExpanded:true,
+            decoration:const InputDecoration(prefixIcon:Icon(Icons.engineering_rounded),
+              helperText:'The selected Engineer approves outside-site assignments.'),
+            hint:const Text('Choose an Engineer selected for this team'),
+            items:ownerCandidates.map((p)=>DropdownMenuItem<String>(
+              value:p.id,child:Text(p.name,overflow:TextOverflow.ellipsis))).toList(),
+            onChanged:(v)=>setState(()=>responsibleEngineerId=v)),
+          const SizedBox(height:8),
+          const InfoBanner('Permanent workers stay in this team. Another company, '
+            'site or publisher must obtain the responsible Engineer\'s approval '
+            'before publishing an outside-work notice.'),
+        ],
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          key:const Key('save_team'),onPressed:()async{
-            if(name.text.trim().isEmpty){toast(context,'Please enter a team name');return;}
-            if(members.isEmpty){toast(context,'Select at least one team member');return;}
-            try{
-              if(widget.store is ProductionAppStore){
-                await (widget.store as ProductionAppStore).saveTeamRemote(id:widget.teamId,
-                  name:name.text,description:description.text,members:members.toList());
-              }else{
-                widget.store.saveTeam(id:widget.teamId,name:name.text,
-                  description:description.text,members:members.toList());
-              }
-              if(context.mounted)Navigator.pop(context);
-            }catch(e){if(context.mounted)toast(context,'Could not save team: $e');}
-          },
-          icon:const Icon(Icons.check_circle_outline_rounded),
-          label:Text(widget.teamId==null?'CREATE TEAM':'SAVE TEAM')))),
+          key:const Key('save_team'),onPressed:saving?null:_save,
+          icon:saving?const SizedBox(width:18,height:18,child:CircularProgressIndicator(
+            strokeWidth:2,color:Colors.white)):
+            const Icon(Icons.check_circle_outline_rounded),
+          label:Text(saving?'SAVING...':widget.teamId==null?'CREATE TEAM':'SAVE TEAM')))),
     ])));
   }
 }
