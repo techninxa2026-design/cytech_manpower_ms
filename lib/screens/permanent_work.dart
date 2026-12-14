@@ -144,7 +144,7 @@ class _PermanentWorkCenterState extends State<PermanentWorkCenter> {
                   Expanded(child:FilledButton(
                     key:ValueKey('approve_permanent_${item['id']}'),
                     onPressed:()=>_decide(item['id'].toString(),true),
-                    child:const Text('APPROVE ONCE'))),
+                    child:const Text('Approve'))),
                   const SizedBox(width:8),
                   TextButton(onPressed:()=>_decide(item['id'].toString(),false),
                     child:const Text('Reject')),
