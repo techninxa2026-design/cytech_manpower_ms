@@ -54,6 +54,62 @@ class _GroupRoomState extends State<GroupRoom>{
       });
     }catch(e){if(mounted)toast(context,'Message not sent: $e');}
   }
+
+  Future<void> _deleteGroup(WorkGroup g)async{
+    if(!widget.store.isAdmin)return;
+    final input=TextEditingController();
+    try{
+      final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>
+        AlertDialog(title:const Text('Permanently delete Group?'),
+          content:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text('This deletes all related Team chats, Work Events, documents, attendance, Work Permits and payroll data directly from SQL. There is NO archive or undo.'),
+              const SizedBox(height:14),
+              Text('Type "${g.name}" to confirm',style:const TextStyle(fontWeight:FontWeight.w800)),
+              const SizedBox(height:7),
+              TextField(controller:input,autofocus:true,
+                decoration:const InputDecoration(hintText:'Exact Group name')),
+            ]),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(dialogContext,false),
+              child:const Text('CANCEL')),
+            ValueListenableBuilder<TextEditingValue>(valueListenable:input,builder:(ctx,value,_)=>
+              FilledButton(onPressed:value.text==g.name?
+                ()=>Navigator.pop(dialogContext,true):null,
+                child:const Text('DELETE FOREVER'))),
+          ]));
+      if(confirmed!=true)return;
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).permanentlyDeleteGroupRemote(g.id,g.name);
+      }else{widget.store.deleteGroup(g.id);}
+      if(mounted){
+        toast(context,'Group and all related SQL records deleted');
+        Navigator.pop(context);
+      }
+    }catch(error){if(mounted)toast(context,'Delete failed: $error');}
+    finally{input.dispose();}
+  }
+  Future<void> _deleteTeamActivity(String kind,String id)async{
+    final groupId=widget.groupId,teamId=widget.teamId;
+    if(!widget.store.isAdmin||teamId==null)return;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Delete permanently?'),
+      content:Text('This $kind will be erased from SQL, not archived. This cannot be undone.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),
+          child:const Text('DELETE PERMANENTLY')),
+      ]));
+    if(yes!=true)return;
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore)
+          .permanentlyDeleteActivityRemote(groupId,teamId,kind,id);
+      }else{widget.store.deleteTeamActivity(groupId,teamId,kind,id);}
+      if(mounted)toast(context,'Permanently deleted');
+    }catch(e){if(mounted)toast(context,'Delete failed: $e');}
+  }
+
   void navigate(Widget page)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
   @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,
     builder:(context,_){
