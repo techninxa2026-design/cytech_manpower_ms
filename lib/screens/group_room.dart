@@ -315,6 +315,10 @@ class _GroupRoomState extends State<GroupRoom>{
           const SizedBox(height:10),
           Text('${n.authorName} · ${n.createdAt.length>=10?n.createdAt.substring(0,10):n.createdAt}',
             style:const TextStyle(color:cyMuted,fontSize:10)),
+          if(s.isAdmin)TextButton.icon(onPressed:()=>
+            _deleteTeamActivity('notice',n.id),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32)),
+            label:const Text('Delete permanently',style:TextStyle(color:Color(0xFFB23C32)))),
         ]))),
     ]);
   }
@@ -404,7 +408,13 @@ class _GroupRoomState extends State<GroupRoom>{
               fontSize:12,height:1.55)),
             const SizedBox(height:5),
             Text(_time(e.timestamp),style:TextStyle(fontSize:9,
-              color:own?Colors.white60:cyMuted))
+              color:own?Colors.white60:cyMuted)),
+            if(s.isAdmin&&widget.teamId!=null)TextButton.icon(
+              onPressed:()=>_deleteTeamActivity('chat',e.id),
+              icon:const Icon(Icons.delete_outline_rounded,size:15,
+                color:Color(0xFFDD8B80)),
+              label:Text('Delete permanently',style:TextStyle(
+                color:own?Colors.white70:const Color(0xFFB73731),fontSize:9))),
           ]))
       ])),
     ]);
@@ -503,6 +513,12 @@ class _GroupRoomState extends State<GroupRoom>{
           style:const TextStyle(color:cyMuted,fontSize:10)),
         const SizedBox(height:10),
         AttendanceApprovalSummary(store:s,reportId:n.id,compact:true),
+        if(s.isAdmin&&widget.teamId!=null)Align(
+          alignment:Alignment.centerRight,
+          child:TextButton.icon(onPressed:()=>_deleteTeamActivity('attendance',n.id),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32)),
+            label:const Text('Delete attendance permanently',style:TextStyle(
+              color:Color(0xFFB23C32),fontSize:10)))),
         if(s.canApproveAttendance(n))...[
           const SizedBox(height:10),
           SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -663,6 +679,10 @@ class _GroupRoomState extends State<GroupRoom>{
           SizedBox(width:4),
           Icon(Icons.arrow_forward_rounded,color:cyPurple,size:16),
         ])),
+        if(widget.store.isAdmin&&widget.teamId!=null)IconButton(
+          tooltip:'Delete issue permanently',
+          onPressed:()=>_deleteTeamActivity('issue',c.id),
+          icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32),size:19)),
       ])
     ]));
   }
