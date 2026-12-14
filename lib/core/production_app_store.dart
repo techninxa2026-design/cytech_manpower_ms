@@ -92,6 +92,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         await refresh();
         signedIn = true;
         _startPolling();
+        PushNotificationService.instance.setRealtimeRefreshHandler(() {
+          if(signedIn)unawaited(_quietRefresh());
+        });
         unawaited(PushNotificationService.instance.bindSession(api));
       }
     } on ManpowerApiException catch (e) {
@@ -146,6 +149,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       signedIn = true;
       storageError = null;
       _startPolling();
+      PushNotificationService.instance.setRealtimeRefreshHandler(() {
+        if(signedIn)unawaited(_quietRefresh());
+      });
       unawaited(PushNotificationService.instance.bindSession(api));
       notifyListeners();
     } catch (e) {
@@ -170,6 +176,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   void dispose(){
     _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    PushNotificationService.instance.setRealtimeRefreshHandler(null);
     api.dispose();
     super.dispose();
   }
@@ -196,6 +203,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     _sessionGeneration++;
     _poll?.cancel();
     PushNotificationService.instance.clearSessionBinding(api);
+    PushNotificationService.instance.setRealtimeRefreshHandler(null);
     await _secure.delete(key: _key);
     api.token = null;
     signedIn = false;
