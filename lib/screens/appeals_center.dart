@@ -240,13 +240,13 @@ class _AppealsCenterState extends State<AppealsCenter>{
                   onPressed:()=>_action(a,'cancel'),child:const Text('Cancel appeal')),
                 if(a['canEngineerReview']==true)...[
                   FilledButton(onPressed:()=>_action(a,'engineer',approve:true),
-                    child:const Text('Engineer approve')),
+                    child:const Text('Approve')),
                   OutlinedButton(onPressed:()=>_action(a,'engineer',approve:false),
                     child:const Text('Reject')),
                 ],
                 if(a['canAdminReview']==true)...[
                   FilledButton(onPressed:()=>_action(a,'admin',approve:true),
-                    child:const Text('Admin approve')),
+                    child:const Text('Approve')),
                   OutlinedButton(onPressed:()=>_action(a,'admin',approve:false),
                     child:const Text('Reject')),
                 ],
