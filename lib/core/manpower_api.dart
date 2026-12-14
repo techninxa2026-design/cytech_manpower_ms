@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 /// HTTPS-only transport for Cytech's production Manpower API.
 /// No device seed records, default passwords or client-side role grants.
@@ -100,6 +101,38 @@ class ManpowerApi {
     req.add(utf8.encode(files.isEmpty
         ? '--$boundary--\r\n'
         : '\r\n--$boundary--\r\n'));
+    return _readResponse(req);
+  }
+
+  /// Private Work Event document upload. Unlike inventory photos, this accepts
+  /// PDF/Word/TXT as well as images, with server-side signature checks.
+  Future<dynamic> multipartWorkEvent(String path,Map<String,String> fields,
+      {Uint8List? documentBytes,String? documentName}) async {
+    const limit=5*1024*1024;
+    if(documentBytes!=null&&(documentBytes.isEmpty||documentBytes.length>limit))
+      throw ManpowerApiException(0,'Document must be no more than 5 MB.');
+    final fileName=(documentName??'').replaceAll(RegExp(r'[/\\\x00-\x1f]'),'_');
+    if(documentBytes!=null&&fileName.isEmpty)
+      throw ManpowerApiException(0,'Document name is required.');
+    final boundary='cytech-event-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(999999)}';
+    final req=await _client.postUrl(Uri.parse('$baseUrl$path'))
+        .timeout(const Duration(seconds:25));
+    req.headers.set(HttpHeaders.acceptHeader,'application/json');
+    req.headers.set(HttpHeaders.cacheControlHeader,'no-store');
+    req.headers.set(HttpHeaders.contentTypeHeader,'multipart/form-data; boundary=$boundary');
+    if(token!=null)req.headers.set(HttpHeaders.authorizationHeader,'Bearer $token');
+    for(final entry in fields.entries){
+      req.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; '
+        'name="${entry.key}"\r\n\r\n${entry.value}\r\n'));
+    }
+    if(documentBytes!=null){
+      req.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; '
+        'name="document"; filename="$fileName"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n'));
+      req.add(documentBytes);
+      req.add(utf8.encode('\r\n'));
+    }
+    req.add(utf8.encode('--$boundary--\r\n'));
     return _readResponse(req);
   }
 

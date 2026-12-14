@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/widgets.dart';
@@ -91,6 +92,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         await refresh();
         signedIn = true;
         _startPolling();
+        PushNotificationService.instance.setRealtimeRefreshHandler(() {
+          if(signedIn)unawaited(_quietRefresh());
+        });
         unawaited(PushNotificationService.instance.bindSession(api));
       }
     } on ManpowerApiException catch (e) {
@@ -145,6 +149,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       signedIn = true;
       storageError = null;
       _startPolling();
+      PushNotificationService.instance.setRealtimeRefreshHandler(() {
+        if(signedIn)unawaited(_quietRefresh());
+      });
       unawaited(PushNotificationService.instance.bindSession(api));
       notifyListeners();
     } catch (e) {
@@ -169,6 +176,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   void dispose(){
     _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    PushNotificationService.instance.setRealtimeRefreshHandler(null);
     api.dispose();
     super.dispose();
   }
@@ -195,11 +203,13 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     _sessionGeneration++;
     _poll?.cancel();
     PushNotificationService.instance.clearSessionBinding(api);
+    PushNotificationService.instance.setRealtimeRefreshHandler(null);
     await _secure.delete(key: _key);
     api.token = null;
     signedIn = false;
     people.clear(); teams.clear(); groups.clear(); events.clear();
     attendance.clear(); complaints.clear(); workNotices.clear(); notifications.clear();
+    teamNotices.clear();workEvents.clear();
     sentNotifications.clear();
     unreadNotificationCount=0;
     _covers.clear();
@@ -295,6 +305,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       }
       final newEvents = parse('events', GroupEvent.fromJson);
       final newTeamNotices=parse('teamNotices',TeamNotice.fromJson);
+      final newWorkEvents=parse('workEvents',WorkEvent.fromJson);
       final newComplaints = parse('complaints', GroupComplaint.fromJson);
       final newNotices = parse('workNotices', WorkNotice.fromJson);
       final newNotifications=(notificationSnapshot?['notifications'] as List? ?? [])
@@ -326,6 +337,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       groups..clear()..addAll(newGroups);
       events..clear()..addAll(newEvents);
       teamNotices..clear()..addAll(newTeamNotices);
+      workEvents..clear()..addAll(newWorkEvents);
       complaints..clear()..addAll(newComplaints);
       workNotices..clear()..addAll(newNotices);
       notifications..clear()..addAll(newNotifications);
@@ -653,8 +665,58 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     }));
   }
 
+  Future<void> createWorkEventRemote({
+    required String groupId,required String teamId,required String title,
+    required String description,required DateTime startDate,DateTime? endDate,
+    required List<String> memberIds,Uint8List? documentBytes,String? documentName
+  }) async {
+    final members=memberIds.toSet().toList();
+    final g=group(groupId);
+    if(!canPublishTeam(g,teamId))throw StateError('Supervisor or Admin required.');
+    if(title.trim().length<3||members.isEmpty||
+       members.any((id)=>!roomMemberIds(g,teamId).contains(id)))
+      throw ArgumentError('Provide a title and select Team workers.');
+    if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)
+      throw ArgumentError('End date cannot precede start date.');
+    await _submit(()=>api.multipartWorkEvent('/groups/$groupId/teams/$teamId/work-events',{
+      'title':title.trim(),'description':description.trim(),
+      'startDate':dayKey(startDate),
+      if(endDate!=null)'endDate':dayKey(endDate),
+      'memberIdsJson':jsonEncode(members)
+    },documentBytes:documentBytes,documentName:documentName));
+  }
+
+  Future<void> endWorkEventRemote(String groupId,String teamId,String eventId) async {
+    if(!canPublishTeam(group(groupId),teamId))
+      throw StateError('Only Team Supervisor or Admin may end this event.');
+    await _submit(()=>api.request('POST',
+      '/groups/$groupId/teams/$teamId/work-events/$eventId/end'));
+  }
+
+  Future<void> permanentlyDeleteActivityRemote(String groupId,String teamId,
+      String kind,String id) async {
+    if(!isAdmin)throw StateError('Admin only.');
+    await _submit(()=>api.request('DELETE',
+      '/groups/$groupId/teams/$teamId/activity/$kind/$id'));
+  }
+
+  Future<void> permanentlyDeleteGroupRemote(String id,String confirmation) async {
+    if(!isAdmin)throw StateError('Admin only.');
+    if(confirmation!=group(id).name)throw ArgumentError('Type the exact Group name.');
+    await _submit(()=>api.request('DELETE','/groups/$id',
+      body:{'confirmation':confirmation}));
+  }
+
+  Future<List<int>> downloadWorkEventDocumentRemote(String groupId,String teamId,
+      String eventId) async {
+    if(!canEnterTeam(group(groupId),teamId))
+      throw StateError('Not assigned to this Team.');
+    return api.bytes('/groups/$groupId/teams/$teamId/work-events/$eventId/document');
+  }
+
+  @Deprecated('Archiving is disabled; use typed-confirmation permanent deletion')
   Future<void> archiveGroupRemote(String groupId) async {
-    await _submit(() => api.request('POST','/groups/$groupId/archive'));
+    throw StateError('Archiving is no longer available. Use permanent Group deletion.');
   }
 
   void _requireInventoryAdmin() {

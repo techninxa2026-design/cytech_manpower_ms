@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'work_events_view.dart';
 import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
@@ -18,10 +20,26 @@ class GroupRoom extends StatefulWidget{
   @override State<GroupRoom> createState()=>_GroupRoomState();
 }
 class _GroupRoomState extends State<GroupRoom>{
-  late int tab;String issueFilter='All';
+  String issueFilter='All';
+  late final RxInt roomTab=widget.initialTab.obs;
+  late final String _workEventsTag=UniqueKey().toString();
+  TeamWorkEventsController? _workEvents;
+  int get tab=>roomTab.value;
+  void switchTab(int index)=>roomTab.value=index;
   final message=TextEditingController(),scroll=ScrollController();
-  @override void initState(){super.initState();tab=widget.initialTab;}
-  @override void dispose(){message.dispose();scroll.dispose();super.dispose();}
+  @override void initState(){
+    super.initState();
+    if(widget.teamId!=null){
+      _workEvents=Get.put(TeamWorkEventsController(
+        widget.store,widget.groupId,widget.teamId!),tag:_workEventsTag);
+    }
+  }
+  @override void dispose(){
+    if(_workEvents!=null&&Get.isRegistered<TeamWorkEventsController>(tag:_workEventsTag)){
+      Get.delete<TeamWorkEventsController>(tag:_workEventsTag,force:true);
+    }
+    roomTab.close();message.dispose();scroll.dispose();super.dispose();
+  }
   Future<void> send()async{
     if(message.text.trim().isEmpty)return;
     final text=message.text;
@@ -36,6 +54,62 @@ class _GroupRoomState extends State<GroupRoom>{
       });
     }catch(e){if(mounted)toast(context,'Message not sent: $e');}
   }
+
+  Future<void> _deleteGroup(WorkGroup g)async{
+    if(!widget.store.isAdmin)return;
+    final input=TextEditingController();
+    try{
+      final confirmed=await showDialog<bool>(context:context,builder:(dialogContext)=>
+        AlertDialog(title:const Text('Permanently delete Group?'),
+          content:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text('This deletes all related Team chats, Work Events, documents, attendance, Work Permits and payroll data directly from SQL. There is NO archive or undo.'),
+              const SizedBox(height:14),
+              Text('Type "${g.name}" to confirm',style:const TextStyle(fontWeight:FontWeight.w800)),
+              const SizedBox(height:7),
+              TextField(controller:input,autofocus:true,
+                decoration:const InputDecoration(hintText:'Exact Group name')),
+            ]),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(dialogContext,false),
+              child:const Text('CANCEL')),
+            ValueListenableBuilder<TextEditingValue>(valueListenable:input,builder:(ctx,value,_)=>
+              FilledButton(onPressed:value.text==g.name?
+                ()=>Navigator.pop(dialogContext,true):null,
+                child:const Text('DELETE FOREVER'))),
+          ]));
+      if(confirmed!=true)return;
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore).permanentlyDeleteGroupRemote(g.id,g.name);
+      }else{widget.store.deleteGroup(g.id);}
+      if(mounted){
+        toast(context,'Group and all related SQL records deleted');
+        Navigator.pop(context);
+      }
+    }catch(error){if(mounted)toast(context,'Delete failed: $error');}
+    finally{input.dispose();}
+  }
+  Future<void> _deleteTeamActivity(String kind,String id)async{
+    final groupId=widget.groupId,teamId=widget.teamId;
+    if(!widget.store.isAdmin||teamId==null)return;
+    final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Delete permanently?'),
+      content:Text('This $kind will be erased from SQL, not archived. This cannot be undone.'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),
+          child:const Text('DELETE PERMANENTLY')),
+      ]));
+    if(yes!=true)return;
+    try{
+      if(widget.store is ProductionAppStore){
+        await (widget.store as ProductionAppStore)
+          .permanentlyDeleteActivityRemote(groupId,teamId,kind,id);
+      }else{widget.store.deleteTeamActivity(groupId,teamId,kind,id);}
+      if(mounted)toast(context,'Permanently deleted');
+    }catch(e){if(mounted)toast(context,'Delete failed: $e');}
+  }
+
   void navigate(Widget page)=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
   @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,
     builder:(context,_){
@@ -69,26 +143,11 @@ class _GroupRoomState extends State<GroupRoom>{
             color:Colors.white,onSelected:(v)async{
               if(v=='assign')navigate(AssignmentEditor(store:s,groupId:g.id));
               if(v=='edit')navigate(GroupEditor(store:s,groupId:g.id));
-              if(v=='delete'){
-                final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-                  title:const Text('Delete this group?'),
-                  content:const Text('Its chat, complaints and assignments will be removed. Historical attendance and Work Permit records are retained for Admin.'),
-                  actions:[
-                    TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
-                    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE')),
-                  ]));
-                if(yes==true&&context.mounted){
-                  if(s is ProductionAppStore){
-                    try{await s.archiveGroupRemote(g.id);}
-                    catch(e){if(context.mounted)toast(context,'Could not archive group: $e');return;}
-                  }else{s.deleteGroup(g.id);}
-                  if(context.mounted)Navigator.pop(context);
-                }
-              }
+              if(v=='delete')await _deleteGroup(g);
             },itemBuilder:(_)=>[
               const PopupMenuItem(value:'assign',child:Text('Manage Teams')),
               const PopupMenuItem(value:'edit',child:Text('Edit group')),
-              const PopupMenuItem(value:'delete',child:Text('Delete group')),
+              const PopupMenuItem(value:'delete',child:Text('Delete permanently')),
             ])
           else const Icon(Icons.lock_outline_rounded,color:Colors.white54,size:19),
         ])),
@@ -107,23 +166,27 @@ class _GroupRoomState extends State<GroupRoom>{
               child:const Icon(Icons.report_problem_rounded,color:cyOrange,size:24)),
         ])),
       ])),
-      Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,8),
+      Obx(()=>Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,8),
         child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           _tabButton(0,'Chat',Icons.chat_bubble_outline_rounded),
           _tabButton(1,'Attendance',Icons.fact_check_outlined,badge:notices.length),
           if(widget.teamId!=null)_tabButton(4,'Notices',Icons.campaign_outlined,
             badge:s.teamNoticesFor(g.id,widget.teamId!).length),
+          if(_workEvents!=null)_tabButton(5,'Work Events',Icons.event_note_rounded,
+            badge:_workEvents!.records.where((e)=>!e.completed).length),
           _tabButton(2,'Issues',Icons.report_gmailerrorred_outlined,badge:issues.length),
           _tabButton(3,'People',Icons.people_outline_rounded),
-        ]))),
-      Expanded(child:switch(tab){
+        ])))),
+      Expanded(child:Obx(()=>switch(tab){
         1=>_notices(notices,g),
         2=>_issues(issues,g),
         3=>_people(g),
         4=>_teamNotices(g),
+        5=>_workEvents==null?const SizedBox.shrink():
+            TeamWorkEventsPanel(controller:_workEvents!),
         _=>_chat(g),
-      }),
-      if(tab==0)_composer(),
+      })),
+      Obx(()=>tab==0?_composer():const SizedBox.shrink()),
     ])));
   });
   Widget _teamDirectory(WorkGroup g){
@@ -167,7 +230,7 @@ class _GroupRoomState extends State<GroupRoom>{
                 const Icon(Icons.arrow_forward_ios_rounded,color:cyOrange,size:18),
               ]),
               const SizedBox(height:10),
-              const Text('CHAT   ·   NOTICES   ·   ATTENDANCE   ·   ISSUES',
+              const Text('CHAT · NOTICES · ATTENDANCE · ISSUES · WORK EVENTS',
                 style:TextStyle(fontSize:9,color:cyMuted,letterSpacing:.5,
                   fontWeight:FontWeight.w800)),
             ]))),
@@ -176,6 +239,11 @@ class _GroupRoomState extends State<GroupRoom>{
             onPressed:()=>navigate(AssignmentEditor(store:s,groupId:g.id)),
             icon:const Icon(Icons.settings_outlined),
             label:const Text('MANAGE ASSIGNED TEAMS')))),
+        if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:9),
+          child:OutlinedButton.icon(onPressed:()=>_deleteGroup(g),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB53630)),
+            label:const Text('DELETE GROUP PERMANENTLY',
+              style:TextStyle(color:Color(0xFFB53630),fontWeight:FontWeight.w800)))),
       ])),
     ])));
   }
@@ -252,13 +320,17 @@ class _GroupRoomState extends State<GroupRoom>{
           const SizedBox(height:10),
           Text('${n.authorName} · ${n.createdAt.length>=10?n.createdAt.substring(0,10):n.createdAt}',
             style:const TextStyle(color:cyMuted,fontSize:10)),
+          if(s.isAdmin)TextButton.icon(onPressed:()=>
+            _deleteTeamActivity('notice',n.id),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32)),
+            label:const Text('Delete permanently',style:TextStyle(color:Color(0xFFB23C32)))),
         ]))),
     ]);
   }
 
   Widget _tabButton(int index,String label,IconData icon,{int badge=0}){
     final active=tab==index;
-    return SizedBox(width:84,child:InkWell(onTap:()=>setState(()=>tab=index),
+    return SizedBox(width:94,child:InkWell(onTap:()=>switchTab(index),
       borderRadius:BorderRadius.circular(11),
       child:Container(padding:const EdgeInsets.symmetric(vertical:10),
         decoration:BoxDecoration(color:active?cyOrangeSoft:Colors.transparent,
@@ -290,7 +362,7 @@ class _GroupRoomState extends State<GroupRoom>{
               fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1)),
           ]),
           const SizedBox(height:10),
-          if(notices.isNotEmpty)InkWell(onTap:()=>setState(()=>tab=1),
+          if(notices.isNotEmpty)InkWell(onTap:()=>switchTab(1),
             child:Row(children:[
               const Icon(Icons.fact_check_rounded,size:18,color:cyOrange),
               const SizedBox(width:8),
@@ -299,7 +371,7 @@ class _GroupRoomState extends State<GroupRoom>{
               const Icon(Icons.chevron_right_rounded,color:cyOrange,size:17),
             ])),
           if(notices.isNotEmpty&&issues.isNotEmpty)const Divider(height:18),
-          if(issues.isNotEmpty)InkWell(onTap:()=>setState(()=>tab=2),
+          if(issues.isNotEmpty)InkWell(onTap:()=>switchTab(2),
             child:Row(children:[
               const Icon(Icons.report_problem_rounded,size:18,color:cyPurple),
               const SizedBox(width:8),
@@ -341,7 +413,13 @@ class _GroupRoomState extends State<GroupRoom>{
               fontSize:12,height:1.55)),
             const SizedBox(height:5),
             Text(_time(e.timestamp),style:TextStyle(fontSize:9,
-              color:own?Colors.white60:cyMuted))
+              color:own?Colors.white60:cyMuted)),
+            if(s.isAdmin&&widget.teamId!=null)TextButton.icon(
+              onPressed:()=>_deleteTeamActivity('chat',e.id),
+              icon:const Icon(Icons.delete_outline_rounded,size:15,
+                color:Color(0xFFDD8B80)),
+              label:Text('Delete permanently',style:TextStyle(
+                color:own?Colors.white70:const Color(0xFFB73731),fontSize:9))),
           ]))
       ])),
     ]);
@@ -440,6 +518,12 @@ class _GroupRoomState extends State<GroupRoom>{
           style:const TextStyle(color:cyMuted,fontSize:10)),
         const SizedBox(height:10),
         AttendanceApprovalSummary(store:s,reportId:n.id,compact:true),
+        if(s.isAdmin&&widget.teamId!=null)Align(
+          alignment:Alignment.centerRight,
+          child:TextButton.icon(onPressed:()=>_deleteTeamActivity('attendance',n.id),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32)),
+            label:const Text('Delete attendance permanently',style:TextStyle(
+              color:Color(0xFFB23C32),fontSize:10)))),
         if(s.canApproveAttendance(n))...[
           const SizedBox(height:10),
           SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -600,6 +684,10 @@ class _GroupRoomState extends State<GroupRoom>{
           SizedBox(width:4),
           Icon(Icons.arrow_forward_rounded,color:cyPurple,size:16),
         ])),
+        if(widget.store.isAdmin&&widget.teamId!=null)IconButton(
+          tooltip:'Delete issue permanently',
+          onPressed:()=>_deleteTeamActivity('issue',c.id),
+          icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB23C32),size:19)),
       ])
     ]));
   }

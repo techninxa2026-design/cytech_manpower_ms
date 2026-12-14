@@ -1,0 +1,351 @@
+import 'dart:typed_data';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:get/get.dart';
+
+import '../core/app_store.dart';
+import '../core/production_app_store.dart';
+import '../core/cytech_theme.dart';
+
+/// One GetX controller per opened Team room. Only Work Event observers rebuild
+/// when the server snapshot changes; no route recreation or scroll reset.
+class TeamWorkEventsController extends GetxController {
+  TeamWorkEventsController(this.store,this.groupId,this.teamId);
+  final AppStore store;
+  final String groupId,teamId;
+  final RxList<WorkEvent> records=<WorkEvent>[].obs;
+  final RxBool busy=false.obs;
+  final RxBool refreshing=false.obs;
+  final RxBool composerOpen=false.obs;
+  final Rx<DateTime> startDate=DateTime.now().obs;
+  final Rxn<DateTime> endDate=Rxn<DateTime>();
+  final RxSet<String> selectedWorkers=<String>{}.obs;
+  final Rxn<PlatformFile> pickedFile=Rxn<PlatformFile>();
+  final title=TextEditingController();
+  final details=TextEditingController();
+  String _lastSignature='';
+
+  @override void onInit(){super.onInit();store.addListener(_sync);_sync();}
+  void _sync(){
+    if(isClosed)return;
+    final next=store.workEventsFor(groupId,teamId);
+    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.memberIds.join(",")}')
+        .join('|');
+    if(fingerprint==_lastSignature)return;
+    _lastSignature=fingerprint;
+    records.assignAll(next);
+  }
+  bool get canCreate=>store.groups.any((g)=>g.id==groupId&&
+    store.canPublishTeam(g,teamId));
+  List<String> get workers{
+    final g=store.groups.where((g)=>g.id==groupId).firstOrNull;
+    return g==null?[]:store.roomMemberIds(g,teamId);
+  }
+  void toggleMember(String id){
+    if(selectedWorkers.contains(id)){selectedWorkers.remove(id);}
+    else{selectedWorkers.add(id);}
+  }
+  void resetForm(){
+    title.clear();details.clear();selectedWorkers.clear();pickedFile.value=null;
+    startDate.value=DateTime.now();endDate.value=null;
+  }
+  Future<void> chooseDate(BuildContext context,{required bool ending})async{
+    final chosen=await showDatePicker(context:context,
+      initialDate:ending?endDate.value??startDate.value:startDate.value,
+      firstDate:DateTime(2020),lastDate:DateTime(2035));
+    if(chosen==null)return;
+    if(ending){endDate.value=chosen;}
+    else{
+      startDate.value=chosen;
+      if(endDate.value!=null&&DateUtils.dateOnly(endDate.value!).isBefore(DateUtils.dateOnly(chosen)))
+        endDate.value=null;
+    }
+  }
+  Future<void> chooseFile()async {
+    final result=await FilePicker.platform.pickFiles(type:FileType.custom,
+      allowedExtensions:['pdf','doc','docx','txt','png','jpg','jpeg'],withData:false);
+    if(result==null||result.files.isEmpty)return;
+    final file=result.files.single;
+    if(file.size<=0||file.size>5*1024*1024)
+      throw StateError('Document must be between 1 byte and 5 MB.');
+    pickedFile.value=file;
+  }
+  Future<void> create()async{
+    if(busy.value)return;
+    if(!canCreate)throw StateError('Only Team Supervisor or Admin can declare Work Events.');
+    final text=title.text.trim(),start=startDate.value,end=endDate.value;
+    if(text.length<3||text.length>160)throw ArgumentError('Work title must be 3–160 characters.');
+    if(details.text.length>3000)throw ArgumentError('Description must be 3000 characters or less.');
+    if(end!=null&&DateUtils.dateOnly(end).isBefore(DateUtils.dateOnly(start)))
+      throw ArgumentError('End date cannot be before start.');
+    if(selectedWorkers.isEmpty||selectedWorkers.any((id)=>!workers.contains(id)))
+      throw ArgumentError('Select at least one assigned Team worker.');
+    busy.value=true;
+    try{
+      if(store is ProductionAppStore){
+        final file=pickedFile.value;
+        final bytes=file==null?null:(file.bytes ??
+          await File(file.path??(throw StateError('The selected document is not readable.')))
+            .readAsBytes());
+        if(bytes!=null&&(bytes.length>5*1024*1024||bytes.isEmpty))
+          throw StateError('Document must not exceed 5MB.');
+        await (store as ProductionAppStore).createWorkEventRemote(
+          groupId:groupId,teamId:teamId,title:text,description:details.text,
+          startDate:start,endDate:end,memberIds:selectedWorkers.toList(),
+          documentBytes:bytes,documentName:file?.name);
+      }else{
+        store.createWorkEvent(groupId:groupId,teamId:teamId,title:text,
+          description:details.text,startDate:start,endDate:end,
+          memberIds:selectedWorkers.toList(),documentName:pickedFile.value?.name);
+      }
+      resetForm();composerOpen.value=false;
+    }finally{busy.value=false;}
+  }
+
+  Future<void> finish(WorkEvent e) async {
+    if(busy.value)return;
+    if(!canCreate)throw StateError('Only Team Supervisor or Admin can end Work Events.');
+    if(!e.canEnd)throw StateError('Work Event cannot finish before its planned ending date.');
+    busy.value=true;
+    try{
+      if(store is ProductionAppStore){
+        await (store as ProductionAppStore).endWorkEventRemote(groupId,teamId,e.id);
+      }else{store.endWorkEvent(groupId,teamId,e.id);}
+    }finally{busy.value=false;}
+  }
+  Future<void> delete(String kind,String id)async{
+    if(!store.isAdmin)throw StateError('Admin only.');
+    if(busy.value)return;
+    busy.value=true;
+    try{
+      if(store is ProductionAppStore){
+        await (store as ProductionAppStore).permanentlyDeleteActivityRemote(
+          groupId,teamId,kind,id);
+      }else{store.deleteTeamActivity(groupId,teamId,kind,id);}
+    }finally{busy.value=false;}
+  }
+  Future<void> saveDocument(WorkEvent e)async{
+    if(e.documentName==null||!e.hasDocument)
+      throw StateError('No document attached.');
+    if(store is! ProductionAppStore)
+      throw StateError('Documents are only downloadable from the production server.');
+    busy.value=true;
+    try{
+      final data=await (store as ProductionAppStore)
+        .downloadWorkEventDocumentRemote(groupId,teamId,e.id);
+      if(data.length>5*1024*1024||data.isEmpty)
+        throw StateError('Server returned an invalid document.');
+      final destination=await FilePicker.platform.saveFile(
+        fileName:e.documentName!,bytes:Uint8List.fromList(data));
+      if(destination==null)throw StateError('Saving was cancelled.');
+    }finally{busy.value=false;}
+  }
+  Future<void> refresh()async{
+    if(store is! ProductionAppStore||refreshing.value)return;
+    refreshing.value=true;
+    try{await (store as ProductionAppStore).refresh();}
+    finally{refreshing.value=false;}
+  }
+  @override void onClose(){
+    store.removeListener(_sync);
+    title.dispose();details.dispose();
+    super.onClose();
+  }
+}
+
+class TeamWorkEventsPanel extends StatelessWidget {
+  const TeamWorkEventsPanel({super.key,required this.controller});
+  final TeamWorkEventsController controller;
+  Future<void> _guard(BuildContext context,Future<void> Function() action,
+      {String success='Saved'})async{
+    try{await action();if(context.mounted){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(success)));}}
+    catch(e){if(context.mounted){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Action not completed: $e')));}}
+  }
+  Future<void> _confirm(BuildContext context,String message,Future<void> Function() action)async{
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Permanent deletion'),
+      content:Text(message),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE PERMANENTLY'))]));
+    if(ok==true&&context.mounted)await _guard(context,action,success:'Permanently deleted from the server');
+  }
+  String _date(String? v)=>v==null||v.length<10?'Not specified':v.substring(0,10);
+  @override Widget build(BuildContext context)=>Obx((){
+    final records=controller.records.toList(),canCreate=controller.canCreate;
+    return RefreshIndicator(onRefresh:controller.refresh,child:ListView(
+      padding:const EdgeInsets.fromLTRB(17,16,17,28),children:[
+        const Text('TEAM PROJECT TIMELINE',style:TextStyle(
+          color:cyOrange,fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1.3)),
+        const SizedBox(height:6),
+        const Text('Work events',style:TextStyle(
+          color:cyNavy,fontSize:23,fontWeight:FontWeight.w900)),
+        const SizedBox(height:7),
+        const Text('Start and end dates, your crew and private work documents — updated as Team records change.',
+          style:TextStyle(fontSize:12,color:cyMuted,height:1.5)),
+        const SizedBox(height:13),
+        Row(children:[
+          Expanded(child:_metric('${records.where((e)=>!e.completed).length}',
+            'ACTIVE / UPCOMING',cyOrange)),
+          const SizedBox(width:9),
+          Expanded(child:_metric('${records.where((e)=>e.completed).length}',
+            'COMPLETED',const Color(0xFF23845D))),
+        ]),
+        if(canCreate)Padding(padding:const EdgeInsets.only(top:14),
+          child:FilledButton.icon(
+            key:const Key('declare_work_event'),
+            onPressed:()=>controller.composerOpen.value=!controller.composerOpen.value,
+            icon:const Icon(Icons.add_circle_outline),
+            label:const Text('DECLARE WORK EVENT'))),
+        if(controller.composerOpen.value)_composer(context),
+        const SizedBox(height:17),
+        if(records.isEmpty)const Padding(padding:EdgeInsets.only(top:22),
+          child:Center(child:Text('No Work Events yet. Team activity will appear here.',
+            style:TextStyle(color:cyMuted)))),
+        for(final event in records)Padding(padding:const EdgeInsets.only(bottom:12),
+          child:_eventCard(context,event)),
+      ]));
+  });
+  Widget _metric(String n,String label,Color color)=>Container(
+    padding:const EdgeInsets.symmetric(horizontal:14,vertical:15),
+    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(15),
+      border:Border.all(color:cyLine)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(n,style:TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:color)),
+      Text(label,style:TextStyle(fontSize:9,fontWeight:FontWeight.w800,color:color))
+    ]));
+  Widget _composer(BuildContext context)=>Container(
+    margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(16),
+    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),
+      border:Border.all(color:cyLine)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('DECLARE NEW WORK',style:TextStyle(color:cyNavy,
+        fontWeight:FontWeight.w900,fontSize:16)),
+      const SizedBox(height:12),
+      TextField(controller:controller.title,maxLength:160,
+        decoration:const InputDecoration(labelText:'Work event title *')),
+      const SizedBox(height:9),
+      TextField(controller:controller.details,maxLength:3000,minLines:2,maxLines:4,
+        decoration:const InputDecoration(labelText:'Description / work instructions')),
+      const SizedBox(height:11),
+      Row(children:[
+        Expanded(child:OutlinedButton.icon(
+          onPressed:()=>controller.chooseDate(context,ending:false),
+          icon:const Icon(Icons.calendar_today_rounded,size:16),
+          label:Text('Starts ${_date(controller.startDate.value.toIso8601String())}'))),
+        const SizedBox(width:8),
+        Expanded(child:OutlinedButton.icon(
+          onPressed:()=>controller.chooseDate(context,ending:true),
+          icon:const Icon(Icons.event_available_rounded,size:16),
+          label:Text(controller.endDate.value==null?'Ending: Optional':
+            'Ends ${_date(controller.endDate.value!.toIso8601String())}'))),
+      ]),
+      if(controller.endDate.value!=null)Align(alignment:Alignment.centerRight,
+        child:TextButton(onPressed:()=>controller.endDate.value=null,
+          child:const Text('Clear ending date'))),
+      const SizedBox(height:9),
+      const Text('ASSIGNED WORKERS',style:TextStyle(fontSize:11,color:cyNavy,
+        fontWeight:FontWeight.w900)),
+      const SizedBox(height:7),
+      for(final id in controller.workers)CheckboxListTile(
+        dense:true,contentPadding:EdgeInsets.zero,
+        value:controller.selectedWorkers.contains(id),
+        onChanged:(_)=>controller.toggleMember(id),
+        title:Text(controller.store.person(id).name,
+          style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12)),
+        subtitle:Text(controller.store.roomRole(
+          controller.store.group(controller.groupId),controller.teamId,id)),
+        controlAffinity:ListTileControlAffinity.leading,
+      ),
+      const SizedBox(height:9),
+      OutlinedButton.icon(onPressed:()=>_guard(context,controller.chooseFile,
+        success:'Document selected'),icon:const Icon(Icons.attach_file_rounded),
+        label:Text(controller.pickedFile.value?.name??'Attach document (optional)')),
+      const SizedBox(height:5),
+      const Text('PDF, DOC, DOCX, TXT, JPG or PNG; maximum 5 MB. Private to this Team.',
+        style:TextStyle(color:cyMuted,fontSize:10)),
+      const SizedBox(height:15),
+      SizedBox(width:double.infinity,child:FilledButton(
+        key:const Key('save_work_event'),onPressed:controller.busy.value?null:()=>
+          _guard(context,controller.create,success:'Work event created. Team notified.'),
+        child:Text(controller.busy.value?'SAVING…':'PUBLISH EVENT & NOTIFY TEAM'))),
+    ]));
+  Widget _eventCard(BuildContext context,WorkEvent e)=>Container(
+    key:ValueKey('work_event_${e.id}'),
+    padding:const EdgeInsets.all(16),
+    decoration:BoxDecoration(color:Colors.white,
+      borderRadius:BorderRadius.circular(18),border:Border.all(color:cyLine)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(
+          color:cyOrangeSoft,borderRadius:BorderRadius.circular(12)),
+          child:const Icon(Icons.event_note_rounded,color:cyOrange)),
+        const SizedBox(width:10),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(e.title,style:const TextStyle(color:cyNavy,
+            fontWeight:FontWeight.w900,fontSize:15)),
+          const SizedBox(height:5),
+          Text(e.completed?'COMPLETED':e.canEnd?'READY TO END':'SCHEDULED / ACTIVE',
+            style:TextStyle(color:e.completed?const Color(0xFF188859):cyOrange,
+              fontWeight:FontWeight.w800,fontSize:10)),
+        ]))
+      ]),
+      if(e.description.isNotEmpty)Padding(padding:const EdgeInsets.only(top:12),
+        child:Text(e.description,style:const TextStyle(color:cyNavy,fontSize:12,height:1.5))),
+      const SizedBox(height:12),
+      Row(children:[
+        Expanded(child:_datePill('START',_date(e.startDate))),
+        const SizedBox(width:7),
+        Expanded(child:_datePill('PLANNED END',_date(e.endDate))),
+      ]),
+      const SizedBox(height:13),
+      const Text('WORKERS ON THIS EVENT',style:TextStyle(fontSize:10,
+        color:cyMuted,fontWeight:FontWeight.w900)),
+      const SizedBox(height:6),
+      Wrap(spacing:6,runSpacing:6,children:[
+        for(final id in e.memberIds)Chip(label:Text(controller.store.person(id).name),
+          materialTapTargetSize:MaterialTapTargetSize.shrinkWrap),
+      ]),
+      if(e.hasDocument)Padding(padding:const EdgeInsets.only(top:9),
+        child:TextButton.icon(onPressed:controller.busy.value?null:()=>
+          _guard(context,()=>controller.saveDocument(e),success:'Document saved'),
+          icon:const Icon(Icons.download_rounded),
+          label:Text('SAVE DOCUMENT · ${e.documentName}'))),
+      const SizedBox(height:6),
+      Text('Declared by ${e.createdByName}',style:const TextStyle(fontSize:10,color:cyMuted)),
+      if(e.completed)Padding(padding:const EdgeInsets.only(top:10),
+        child:Text('Ended: ${_date(e.endedAt)}',
+          style:const TextStyle(fontSize:11,color:Color(0xFF188859),fontWeight:FontWeight.w800))),
+      if(controller.canCreate&&!e.completed)Padding(padding:const EdgeInsets.only(top:12),
+        child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
+          onPressed:(!e.canEnd||controller.busy.value)?null:()async{
+            final answer=await showDialog<bool>(context:context,builder:(ctx)=>
+              AlertDialog(title:const Text('Complete this Work Event?'),
+                content:Text('Notify everyone that "${e.title}" has ended?'),
+                actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),
+                  child:const Text('CANCEL')),
+                  FilledButton(onPressed:()=>Navigator.pop(ctx,true),
+                    child:const Text('END WORK EVENT'))]));
+            if(answer==true&&context.mounted)await _guard(context,
+              ()=>controller.finish(e),success:'Work event ended and Team notified');
+          },icon:const Icon(Icons.task_alt_rounded),
+          label:const Text('END WORK EVENT')))),
+      if(controller.store.isAdmin)Padding(padding:const EdgeInsets.only(top:8),
+        child:TextButton.icon(
+          onPressed:()=>_confirm(context,'Permanently erase this Work Event, its document and related SQL records?',
+            ()=>controller.delete('workevent',e.id)),
+          icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFAF3531)),
+          label:const Text('Delete permanently',
+            style:TextStyle(color:Color(0xFFAF3531))))),
+    ]));
+  Widget _datePill(String label,String date)=>Container(
+    padding:const EdgeInsets.all(11),decoration:BoxDecoration(
+      color:const Color(0xFFF0F8F5),borderRadius:BorderRadius.circular(12)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(label,style:const TextStyle(color:cyMuted,fontSize:9,fontWeight:FontWeight.w800)),
+      const SizedBox(height:5),
+      Text(date,style:const TextStyle(color:cyNavy,fontSize:11,fontWeight:FontWeight.w900)),
+    ]));
+}
