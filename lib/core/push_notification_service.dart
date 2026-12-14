@@ -29,6 +29,7 @@ class PushNotificationService {
   bool _pendingTap = false;
   String? _pendingNotificationId;
   void Function(String? notificationId)? _openInbox;
+  void Function()? _onRealtimeChange;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -68,9 +69,14 @@ class PushNotificationService {
       print('Cytech foreground notification setup is unavailable: $error');
     }
 
-    FirebaseMessaging.onMessage.listen(_showForegroundNotification);
-    FirebaseMessaging.onMessageOpenedApp.listen((message) =>
-        _handleTap(message.data['notificationId']));
+    FirebaseMessaging.onMessage.listen((message) {
+      unawaited(_showForegroundNotification(message));
+      _onRealtimeChange?.call();
+    });
+    FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      _onRealtimeChange?.call();
+      _handleTap(message.data['notificationId']);
+    });
     FirebaseMessaging.instance.onRegistered.listen((fid) {
       _latestFid = fid;
       if (_api != null && _notificationsAllowed) {
@@ -90,6 +96,12 @@ class PushNotificationService {
       // ignore: avoid_print
       print('Cytech launch notification could not be read: $error');
     }
+  }
+
+  /// Refresh the signed-in SQL snapshot on any foreground push. The AppStore
+  /// revision bridge updates GetX observers without replacing a live route.
+  void setRealtimeRefreshHandler(void Function()? handler) {
+    _onRealtimeChange=handler;
   }
 
   void setInboxTapHandler(void Function(String? notificationId) handler) {
