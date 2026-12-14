@@ -76,7 +76,8 @@ class TeamWorkEventsController extends GetxController {
     final text=title.text.trim(),start=startDate.value,end=endDate.value;
     if(text.length<3||text.length>160)throw ArgumentError('Work title must be 3–160 characters.');
     if(details.text.length>3000)throw ArgumentError('Description must be 3000 characters or less.');
-    if(end!=null&&end.isBefore(start))throw ArgumentError('End date cannot be before start.');
+    if(end!=null&&DateUtils.dateOnly(end).isBefore(DateUtils.dateOnly(start)))
+      throw ArgumentError('End date cannot be before start.');
     if(selectedWorkers.isEmpty||selectedWorkers.any((id)=>!workers.contains(id)))
       throw ArgumentError('Select at least one assigned Team worker.');
     busy.value=true;
