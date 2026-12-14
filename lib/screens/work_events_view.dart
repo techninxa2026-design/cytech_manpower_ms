@@ -201,7 +201,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
             style:TextStyle(color:cyMuted)))),
         for(final event in records)Padding(padding:const EdgeInsets.only(bottom:12),
           child:_eventCard(context,event)),
-      ])));
+      ]));
   });
   Widget _metric(String n,String label,Color color)=>Container(
     padding:const EdgeInsets.symmetric(horizontal:14,vertical:15),
