@@ -646,7 +646,7 @@ class AppStore extends ChangeNotifier {
     final ids=memberIds.toSet().toList();
     if(title.trim().length<3||ids.isEmpty||ids.any((id)=>
       !roomMemberIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
-    if(endDate!=null&&endDate.isBefore(startDate))throw ArgumentError('End date must follow the start date.');
+    if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)throw ArgumentError('End date must follow the start date.');
     final e=WorkEvent(id:newId(),groupId:groupId,teamId:teamId,
       title:title.trim(),description:description.trim(),
       startDate:dayKey(startDate),endDate:endDate==null?null:dayKey(endDate),
