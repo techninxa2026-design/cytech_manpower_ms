@@ -239,6 +239,11 @@ class _GroupRoomState extends State<GroupRoom>{
             onPressed:()=>navigate(AssignmentEditor(store:s,groupId:g.id)),
             icon:const Icon(Icons.settings_outlined),
             label:const Text('MANAGE ASSIGNED TEAMS')))),
+        if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:9),
+          child:OutlinedButton.icon(onPressed:()=>_deleteGroup(g),
+            icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFB53630)),
+            label:const Text('DELETE GROUP PERMANENTLY',
+              style:TextStyle(color:Color(0xFFB53630),fontWeight:FontWeight.w800)))),
       ])),
     ])));
   }
