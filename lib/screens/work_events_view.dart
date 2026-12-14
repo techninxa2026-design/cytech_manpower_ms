@@ -61,13 +61,13 @@ class TeamWorkEventsController extends GetxController {
     }
   }
   Future<void> chooseFile()async {
-    final result=await FilePicker.pickFile(type:FileType.custom,
-      allowedExtensions:['pdf','doc','docx','txt','png','jpg','jpeg']);
-    if(result==null)return;
-    final length=await result.length();
-    if(length==null||length<=0||length>5*1024*1024)
+    final result=await FilePicker.platform.pickFiles(type:FileType.custom,
+      allowedExtensions:['pdf','doc','docx','txt','png','jpg','jpeg'],withData:true);
+    if(result==null||result.files.isEmpty)return;
+    final file=result.files.single;
+    if(file.size<=0||file.size>5*1024*1024)
       throw StateError('Document must be between 1 byte and 5 MB.');
-    pickedFile.value=result;
+    pickedFile.value=file;
   }
   Future<void> create()async{
     if(busy.value)return;
