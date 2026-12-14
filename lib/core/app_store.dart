@@ -192,13 +192,47 @@ class TeamNotice {
     'createdAt':createdAt};
 }
 
+class WorkEvent {
+  const WorkEvent({required this.id,required this.groupId,required this.teamId,
+    required this.title,required this.description,required this.startDate,
+    required this.createdAt,required this.createdByName,
+    required this.memberIds,this.endDate,this.endedAt,
+    this.documentName,this.hasDocument=false});
+  final String id,groupId,teamId,title,description,startDate,createdAt,createdByName;
+  final String? endDate,endedAt,documentName;
+  final bool hasDocument;
+  final List<String> memberIds;
+  bool get completed=>endedAt!=null&&endedAt!.isNotEmpty;
+  bool get canEnd {
+    if(completed)return false;
+    final today=DateTime.now();
+    final day=DateTime(today.year,today.month,today.day);
+    final date=DateTime.tryParse(endDate??startDate);
+    return date!=null&&!day.isBefore(date);
+  }
+  factory WorkEvent.fromJson(Map<String,dynamic> j)=>WorkEvent(
+    id:(j['id']??'').toString(),groupId:(j['groupId']??'').toString(),
+    teamId:(j['teamId']??'').toString(),title:(j['title']??'').toString(),
+    description:(j['description']??'').toString(),
+    startDate:(j['startDate']??'').toString(),endDate:j['endDate']?.toString(),
+    endedAt:j['endedAt']?.toString(),createdAt:(j['createdAt']??'').toString(),
+    createdByName:(j['createdByName']??'').toString(),
+    memberIds:List<String>.from(j['memberIds'] as List? ?? const []),
+    documentName:j['documentName']?.toString(),hasDocument:j['hasDocument']==true);
+  Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,
+    'title':title,'description':description,'startDate':startDate,
+    'endDate':endDate,'endedAt':endedAt,'createdAt':createdAt,
+    'createdByName':createdByName,'memberIds':memberIds,
+    'documentName':documentName,'hasDocument':hasDocument};
+}
+
 class SystemNotification {
   SystemNotification({required this.id,required this.title,required this.message,
     required this.category,required this.priority,required this.audienceType,
     required this.createdByName,required this.createdAt,required this.isRead,
-    this.groupId,this.teamId,this.groupName,this.readAt});
+    this.groupId,this.teamId,this.workEventId,this.groupName,this.readAt});
   final String id,title,message,category,priority,audienceType,createdByName,createdAt;
-  final String? groupId,teamId,groupName,readAt;
+  final String? groupId,teamId,workEventId,groupName,readAt;
   final bool isRead;
   factory SystemNotification.fromJson(Map<String,dynamic> json)=>SystemNotification(
     id:(json['id']??'').toString(),title:(json['title']??'').toString(),
@@ -207,7 +241,8 @@ class SystemNotification {
     audienceType:(json['audienceType']??'all').toString(),
     createdByName:(json['createdByName']??'Cytech Manpower').toString(),
     createdAt:(json['createdAt']??'').toString(),isRead:json['isRead']==true,
-    groupId:json['groupId']?.toString(),teamId:json['teamId']?.toString(),groupName:json['groupName']?.toString(),
+    groupId:json['groupId']?.toString(),teamId:json['teamId']?.toString(),
+    workEventId:json['workEventId']?.toString(),groupName:json['groupName']?.toString(),
     readAt:json['readAt']?.toString());
 }
 
@@ -243,6 +278,7 @@ class AppStore extends ChangeNotifier {
   final List<GroupComplaint> complaints=[];
   final List<WorkNotice> workNotices=[];
   final List<TeamNotice> teamNotices=[];
+  final List<WorkEvent> workEvents=[];
   final List<SystemNotification> notifications=[];
   final List<SentSystemNotification> sentNotifications=[];
   int unreadNotificationCount=0;
@@ -308,6 +344,10 @@ class AppStore extends ChangeNotifier {
   List<TeamNotice> teamNoticesFor(String groupId,String teamId)=>teamNotices
     .where((n)=>n.groupId==groupId&&n.teamId==teamId).toList()
     ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
+  List<WorkEvent> workEventsFor(String groupId,String teamId)=>workEvents
+    .where((e)=>e.groupId==groupId&&e.teamId==teamId).toList()
+    ..sort((a,b)=>b.startDate.compareTo(a.startDate)==0?
+      b.createdAt.compareTo(a.createdAt):b.startDate.compareTo(a.startDate));
   bool canSee(WorkGroup g)=>isAdmin||g.members.any((m)=>m.personId==currentUserId);
   bool canPublish(WorkGroup g)=>isAdmin||g.roleOf(currentUserId)=='supervisor';
   bool canComplain(WorkGroup g)=>g.roleOf(currentUserId)=='engineer'&&!isAdmin;
@@ -458,6 +498,7 @@ class AppStore extends ChangeNotifier {
     complaints..clear()..addAll(parse('complaints',GroupComplaint.fromJson));
     workNotices..clear()..addAll(parse('workNotices',WorkNotice.fromJson));
     teamNotices..clear()..addAll(parse('teamNotices',TeamNotice.fromJson));
+    workEvents..clear()..addAll(parse('workEvents',WorkEvent.fromJson));
     overtimeMultiplier=(m['overtimeMultiplier'] as num?)?.toDouble()??1.0;
     if(people.isEmpty)seed();
   }
@@ -470,6 +511,7 @@ class AppStore extends ChangeNotifier {
     'complaints':complaints.map((x)=>x.toJson()).toList(),
     'workNotices':workNotices.map((x)=>x.toJson()).toList(),
     'teamNotices':teamNotices.map((x)=>x.toJson()).toList(),
+    'workEvents':workEvents.map((x)=>x.toJson()).toList(),
     'overtimeMultiplier':overtimeMultiplier,
   };
   void changed(){
@@ -535,18 +577,15 @@ class AppStore extends ChangeNotifier {
   }
   void deleteGroup(String id){
     if(!isAdmin)throw StateError('Admin only');
-    final groupName=group(id).name;
-    // Attendance is an independent financial/evidence record. Deleting a group
-    // must not erase past scans or the payroll history.
-    for(int i=0;i<attendance.length;i++){
-      final entry=attendance[i];
-      if(entry.groupId==id&&entry.groupName.isEmpty){
-        attendance[i]=AttendanceReport.fromJson({...entry.toJson(),'groupName':groupName});
-      }
-    }
     groups.removeWhere((g)=>g.id==id);
     events.removeWhere((e)=>e.groupId==id);
-    complaints.removeWhere((e)=>e.groupId==id);changed();
+    complaints.removeWhere((e)=>e.groupId==id);
+    teamNotices.removeWhere((e)=>e.groupId==id);
+    workEvents.removeWhere((e)=>e.groupId==id);
+    attendance.removeWhere((e)=>e.groupId==id);
+    workNotices.removeWhere((e)=>e.groupId==id);
+    notifications.removeWhere((e)=>e.groupId==id);
+    changed();
   }
   // Demo/offline mode mirrors server-side team-to-group authorization.
   // Legacy per-person assignments remain until the Admin explicitly links a team.
@@ -597,6 +636,61 @@ class AppStore extends ChangeNotifier {
     if(text.trim().isEmpty||!canEnterTeam(group(groupId),teamId))return;
     events.add(GroupEvent(id:newId(),groupId:groupId,teamId:teamId,kind:'chat',authorId:currentUserId,
       text:text.trim(),timestamp:DateTime.now().toIso8601String()));changed();
+  }
+  WorkEvent createWorkEvent({required String groupId,required String teamId,
+    required String title,required String description,
+    required DateTime startDate,DateTime? endDate,
+    required List<String> memberIds,String? documentName}){
+    final g=group(groupId);
+    if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can create events.');
+    final ids=memberIds.toSet().toList();
+    if(title.trim().length<3||ids.isEmpty||ids.any((id)=>
+      !roomMemberIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
+    if(endDate!=null&&endDate.isBefore(startDate))throw ArgumentError('End date must follow the start date.');
+    final e=WorkEvent(id:newId(),groupId:groupId,teamId:teamId,
+      title:title.trim(),description:description.trim(),
+      startDate:dayKey(startDate),endDate:endDate==null?null:dayKey(endDate),
+      memberIds:ids,createdAt:DateTime.now().toIso8601String(),
+      createdByName:me.name,documentName:documentName,
+      hasDocument:documentName!=null);
+    workEvents.insert(0,e);
+    events.add(GroupEvent(id:newId(),groupId:groupId,teamId:teamId,
+      kind:'workevent',authorId:currentUserId,text:'Work event: ${e.title}',
+      timestamp:DateTime.now().toIso8601String(),referenceId:e.id));
+    changed();return e;
+  }
+  void endWorkEvent(String groupId,String teamId,String id){
+    if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Supervisor or Admin can end events.');
+    final i=workEvents.indexWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
+    if(i<0)throw StateError('Work event not found.');
+    final e=workEvents[i];
+    if(!e.canEnd)throw StateError('The event cannot be ended before its planned ending date.');
+    workEvents[i]=WorkEvent.fromJson({...e.toJson(),
+      'endedAt':DateTime.now().toUtc().toIso8601String()});
+    changed();
+  }
+  void deleteTeamActivity(String groupId,String teamId,String kind,String id){
+    if(!isAdmin)throw StateError('Admin only.');
+    if(!group(groupId).teamAssignments.any((x)=>x.teamId==teamId))
+      throw StateError('Team not linked to this Group.');
+    switch(kind){
+      case 'chat':events.removeWhere((e)=>e.id==id&&e.groupId==groupId&&
+        e.teamId==teamId&&e.kind=='chat');
+      case 'issue':
+        complaints.removeWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
+        events.removeWhere((e)=>e.kind=='complaint'&&e.referenceId==id);
+      case 'notice':
+        teamNotices.removeWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
+        events.removeWhere((e)=>e.kind=='notice'&&e.referenceId==id);
+      case 'attendance':
+        attendance.removeWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
+        events.removeWhere((e)=>e.kind=='attendance'&&e.referenceId==id);
+      case 'workevent':
+        workEvents.removeWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
+        events.removeWhere((e)=>e.kind=='workevent'&&e.referenceId==id);
+      default:throw ArgumentError('Unknown record type');
+    }
+    changed();
   }
   void publishTeamNotice(String groupId,String teamId,String title,String message){
     final g=group(groupId);
