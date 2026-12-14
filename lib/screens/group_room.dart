@@ -659,7 +659,7 @@ class _GroupRoomState extends State<GroupRoom>{
       const Text('Teams and people.',style:TextStyle(color:cyNavy,
         fontSize:23,fontWeight:FontWeight.w900)),
       const SizedBox(height:7),
-      Text(g.members.length.toString()+' assigned people can access this conversation.',
+      Text(s.roomMemberIds(g,widget.teamId).length.toString()+' assigned Team members can access this conversation.',
         style:const TextStyle(color:cyMuted,fontSize:11)),
       if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:15),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
