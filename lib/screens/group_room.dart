@@ -449,7 +449,7 @@ class _GroupRoomState extends State<GroupRoom>{
               catch(e){if(context.mounted)toast(context,'Permit unavailable: $e');}
               if(context.mounted)navigate(AttendanceRecordDetail(store:s,report:n,effective:s.isCurrentAttendance(n)));
             },
-            icon:const Icon(Icons.verified_outlined,size:18),label:const Text('Review & approve attendance'))),
+            icon:const Icon(Icons.verified_outlined,size:18),label:const Text('Review attendance'))),
         ],
         const SizedBox(height:10),
         InkWell(onTap:()=>_showReport(n),child:const Row(
