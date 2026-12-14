@@ -57,7 +57,8 @@ class TeamWorkEventsController extends GetxController {
     if(ending){endDate.value=chosen;}
     else{
       startDate.value=chosen;
-      if(endDate.value!=null&&endDate.value!.isBefore(chosen))endDate.value=null;
+      if(endDate.value!=null&&DateUtils.dateOnly(endDate.value!).isBefore(DateUtils.dateOnly(chosen)))
+        endDate.value=null;
     }
   }
   Future<void> chooseFile()async {
