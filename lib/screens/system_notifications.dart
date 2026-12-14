@@ -83,7 +83,8 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
         !store.canEnterTeam(group,item.teamId)){
         toast(context,'This Team is no longer assigned to your account.');return;
       }
-      final tab=title.contains('issue')||title.contains('complaint')?2:
+      final tab=item.workEventId!=null||title.contains('work event')?5:
+        title.contains('issue')||title.contains('complaint')?2:
         title.contains('attendance')?1:
         title.contains('team notice')||title.contains('notice')?4:0;
       destination=GroupRoom(store:store,groupId:item.groupId!,
