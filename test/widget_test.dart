@@ -734,7 +734,7 @@ void main(){
       Rect.fromLTWH(895,267,82,26),confidence:.3)],size),isNull);
   });
 
-  test('attendance requires evidence, retains it across restart and group deletion',()async{
+  test('attendance requires evidence and Group deletion permanently removes its records',()async{
     final store=AppStore();await store.initialize();store.enter(username:'ayesha');
     final before=store.attendance.length;
     await expectLater(store.postAttendance('group-1',DateTime(2026,11,21),{'fahim':true}),
@@ -752,10 +752,11 @@ void main(){
     expect(record.hoursFor('fahim'),9);
     expect(record.overtimeFor('fahim'),1);
     restored.deleteGroup('group-1');
-    expect(restored.attendance.any((a)=>a.id==record.id),isTrue);
-    expect(restored.attendance.firstWhere((a)=>a.id==record.id).groupName,'Industrial Site Alpha');
+    expect(restored.groups.any((g)=>g.id=='group-1'),isFalse);
+    expect(restored.attendance.any((a)=>a.id==record.id),isFalse);
     expect(PayrollEngine.month(restored,DateTime(2026,11)).workers
-      .firstWhere((w)=>w.person.id=='fahim').lines.any((l)=>l.date=='2026-11-21'),isTrue);
+      .where((w)=>w.person.id=='fahim')
+      .expand((w)=>w.lines).any((l)=>l.date=='2026-11-21'),isFalse);
     restored.demoAs('rafi');
     await expectLater(restored.postAttendance('group-2',DateTime(2026,11,21),{'tanvir':true},
       permit:evidence),throwsStateError);
