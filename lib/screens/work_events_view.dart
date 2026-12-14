@@ -82,7 +82,7 @@ class TeamWorkEventsController extends GetxController {
     try{
       if(store is ProductionAppStore){
         final file=pickedFile.value;
-        final bytes=file==null?null:await file.readAsBytes();
+        final bytes=file?.bytes;
         if(bytes!=null&&(bytes.length>5*1024*1024||bytes.isEmpty))
           throw StateError('Document must not exceed 5MB.');
         await (store as ProductionAppStore).createWorkEventRemote(
