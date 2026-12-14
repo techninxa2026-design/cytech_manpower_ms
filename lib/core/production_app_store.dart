@@ -676,7 +676,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     if(title.trim().length<3||members.isEmpty||
        members.any((id)=>!roomMemberIds(g,teamId).contains(id)))
       throw ArgumentError('Provide a title and select Team workers.');
-    if(endDate!=null&&endDate.isBefore(startDate))
+    if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)
       throw ArgumentError('End date cannot precede start date.');
     await _submit(()=>api.multipartWorkEvent('/groups/$groupId/teams/$teamId/work-events',{
       'title':title.trim(),'description':description.trim(),
