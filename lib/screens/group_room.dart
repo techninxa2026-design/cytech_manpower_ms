@@ -705,8 +705,8 @@ class _GroupRoomState extends State<GroupRoom>{
 }
 
 class AttendanceEditor extends StatefulWidget{
-  const AttendanceEditor({super.key,required this.store,required this.groupId});
-  final AppStore store;final String groupId;
+  const AttendanceEditor({super.key,required this.store,required this.groupId,this.teamId});
+  final AppStore store;final String groupId;final String? teamId;
   @override State<AttendanceEditor> createState()=>_AttendanceEditorState();
 }
 class _AttendanceEditorState extends State<AttendanceEditor>{
@@ -717,7 +717,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   bool publishing=false;
   @override void initState(){
     super.initState();
-    status={for(final m in widget.store.group(widget.groupId).members)m.personId:true};
+    final g=widget.store.group(widget.groupId);
+    status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:true};
     hours={for(final id in status.keys)id:8.0};
   }
   Future<void> publish()async{
@@ -732,7 +733,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     try {
       evidence=await scan.persist();
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,permit:evidence);
+        hours:selectedHours,permit:evidence,teamId:widget.teamId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
@@ -752,13 +753,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   }
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
-    if(!widget.store.canPublish(g))return const Scaffold(body:Center(child:Text('Only admin and supervisor can publish notices')));
+    if(!widget.store.canPublishTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team supervisor or Admin may publish attendance')));
     final present=status.values.where((v)=>v).length,absent=status.length-present;
     return Scaffold(body:SafeArea(child:Column(children:[
-      const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL GROUP NOTICE'),
+      const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
         CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const StatusPill('OFFICIAL GROUP NOTICE'),
+          const StatusPill('OFFICIAL TEAM ATTENDANCE'),
           const SizedBox(height:13),
           const Text('Who attended today?',style:TextStyle(
             fontWeight:FontWeight.w900,fontSize:22,color:Colors.white)),
@@ -812,7 +813,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(widget.store.person(id).name,style:const TextStyle(
                   color:cyNavy,fontWeight:FontWeight.w900,fontSize:12)),
-                Text(g.roleOf(id).toUpperCase(),style:const TextStyle(
+                Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase(),style:const TextStyle(
                   color:cyMuted,fontSize:9,fontWeight:FontWeight.w900))
               ])),
               SegmentedButton<bool>(showSelectedIcon:false,
@@ -869,8 +870,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
 }
 
 class ComplaintEditor extends StatefulWidget{
-  const ComplaintEditor({super.key,required this.store,required this.groupId});
-  final AppStore store;final String groupId;
+  const ComplaintEditor({super.key,required this.store,required this.groupId,this.teamId});
+  final AppStore store;final String groupId;final String? teamId;
   @override State<ComplaintEditor> createState()=>_ComplaintEditorState();
 }
 class _ComplaintEditorState extends State<ComplaintEditor>{
@@ -878,7 +879,7 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
   @override void dispose(){description.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
-    if(!widget.store.canComplain(g))return const Scaffold(body:Center(child:Text('Only assigned engineers can submit complaints')));
+    if(!widget.store.canComplainTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team engineers can submit complaints')));
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Raise a complaint',subtitle:'ENGINEERING ISSUE REPORT'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,5,19,25),children:[
@@ -913,8 +914,8 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
             try{
               if(widget.store is ProductionAppStore){
                 await (widget.store as ProductionAppStore)
-                  .sendComplaintRemote(widget.groupId,description.text);
-              }else{widget.store.sendComplaint(widget.groupId,description.text);}
+                  .sendComplaintRemote(widget.groupId,description.text,teamId:widget.teamId);
+              }else{widget.store.sendComplaint(widget.groupId,description.text,teamId:widget.teamId);}
               if(context.mounted)Navigator.pop(context);
             }catch(e){if(context.mounted)toast(context,'Complaint not saved: $e');}
           },
