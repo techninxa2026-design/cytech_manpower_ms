@@ -4,6 +4,15 @@ import '../core/app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/production_app_store.dart';
 
+import 'group_room.dart';
+import 'appeals_center.dart';
+import 'engineer_approvals.dart';
+import 'public_notices.dart';
+import 'attendance_records.dart';
+import 'users_center.dart';
+import 'inventory_center.dart';
+import 'worker_rates_page.dart';
+
 class SystemNotificationsCenter extends StatefulWidget {
   const SystemNotificationsCenter({super.key, required this.store});
   final AppStore store;
@@ -28,6 +37,48 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
           SnackBar(content: Text('Could not update this notification: $error')),
         );
       }
+    }
+  }
+
+  Future<void> _openNotification(SystemNotification item)async{
+    await _markRead(item);
+    if(!mounted)return;
+    final store=widget.store;
+    final title=item.title.toLowerCase();
+    Widget? destination;
+    if(title.contains('appeal'))destination=AppealsCenter(store:store);
+    else if(title.contains('attendance review')&&!store.isAdmin)
+      destination=EngineerApprovalsCenter(store:store);
+    else if((title.contains('user registration')||title.contains('account'))&&store.isAdmin)
+      destination=UsersCenter(store:store);
+    else if((title.contains('worker rate')||title.contains('hourly rate'))&&
+      store is ProductionAppStore&&store.isAdmin)
+      destination=WorkerRatesPage(store:store);
+    else if((title.contains('inventory')||title.contains('stock'))&&
+      store is ProductionAppStore&&store.isAdmin)
+      destination=InventoryCenter(store:store);
+    else if(item.groupId!=null&&store.groups.any((g)=>g.id==item.groupId)){
+      final group=store.group(item.groupId!);
+      if(item.teamId!=null&&group.teamAssignments.isNotEmpty&&
+        !store.canEnterTeam(group,item.teamId)){
+        toast(context,'This Team is no longer assigned to your account.');return;
+      }
+      final tab=title.contains('issue')||title.contains('complaint')?2:
+        title.contains('attendance')?1:
+        title.contains('team notice')||title.contains('notice')?4:0;
+      destination=GroupRoom(store:store,groupId:item.groupId!,
+        teamId:item.teamId,initialTab:tab==4&&item.teamId==null?1:tab);
+    }else if(title.contains('work notice')||title.contains('public notice')||
+      title.contains('schedule'))destination=WorkNoticeCenter(store:store);
+    else if(title.contains('attendance')&&store.isAdmin)
+      destination=AttendanceRecordsCenter(store:store);
+    if(destination!=null){
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>destination!));
+    }else{
+      await showDialog<void>(context:context,builder:(context)=>AlertDialog(
+        title:Text(item.title),content:Text(item.message),
+        actions:[TextButton(onPressed:()=>Navigator.pop(context),
+          child:const Text('CLOSE'))]));
     }
   }
 
@@ -339,7 +390,11 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
         : item.priority == 'important'
             ? const Color(0xFFB27415)
             : cyOrange;
-    return Container(
+    return InkWell(
+      key:ValueKey('open_notification_${item.id}'),
+      onTap:()=>_openNotification(item),
+      borderRadius:BorderRadius.circular(16),
+      child:Container(
       decoration: BoxDecoration(
         color: item.isRead ? Colors.white : const Color(0xFFFFFCFA),
         borderRadius: BorderRadius.circular(16),
@@ -400,7 +455,7 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
           ]),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _tag(String label, Color background, Color foreground) => Container(
