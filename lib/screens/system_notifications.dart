@@ -47,6 +47,8 @@ class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
     final title=item.title.toLowerCase();
     Widget? destination;
     if(title.contains('appeal'))destination=AppealsCenter(store:store);
+    else if(title.contains('work notice'))
+      destination=WorkNoticeCenter(store:store);
     else if(title.contains('attendance review')&&!store.isAdmin)
       destination=EngineerApprovalsCenter(store:store);
     else if((title.contains('user registration')||title.contains('account'))&&store.isAdmin)
