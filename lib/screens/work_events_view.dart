@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
@@ -63,7 +64,7 @@ class TeamWorkEventsController extends GetxController {
   }
   Future<void> chooseFile()async {
     final result=await FilePicker.platform.pickFiles(type:FileType.custom,
-      allowedExtensions:['pdf','doc','docx','txt','png','jpg','jpeg'],withData:true);
+      allowedExtensions:['pdf','doc','docx','txt','png','jpg','jpeg'],withData:false);
     if(result==null||result.files.isEmpty)return;
     final file=result.files.single;
     if(file.size<=0||file.size>5*1024*1024)
@@ -84,7 +85,9 @@ class TeamWorkEventsController extends GetxController {
     try{
       if(store is ProductionAppStore){
         final file=pickedFile.value;
-        final bytes=file?.bytes;
+        final bytes=file==null?null:(file.bytes ??
+          await File(file.path??(throw StateError('The selected document is not readable.')))
+            .readAsBytes());
         if(bytes!=null&&(bytes.length>5*1024*1024||bytes.isEmpty))
           throw StateError('Document must not exceed 5MB.');
         await (store as ProductionAppStore).createWorkEventRemote(
