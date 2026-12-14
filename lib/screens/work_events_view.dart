@@ -131,8 +131,9 @@ class TeamWorkEventsController extends GetxController {
         .downloadWorkEventDocumentRemote(groupId,teamId,e.id);
       if(data.length>5*1024*1024||data.isEmpty)
         throw StateError('Server returned an invalid document.');
-      await FilePicker.saveFile(fileName:e.documentName!,
-        bytes:Uint8List.fromList(data));
+      final destination=await FilePicker.platform.saveFile(
+        fileName:e.documentName!,bytes:Uint8List.fromList(data));
+      if(destination==null)throw StateError('Saving was cancelled.');
     }finally{busy.value=false;}
   }
   Future<void> refresh()async{
