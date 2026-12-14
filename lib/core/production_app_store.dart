@@ -294,6 +294,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         newGroups.add(WorkGroup.fromJson(raw));
       }
       final newEvents = parse('events', GroupEvent.fromJson);
+      final newTeamNotices=parse('teamNotices',TeamNotice.fromJson);
       final newComplaints = parse('complaints', GroupComplaint.fromJson);
       final newNotices = parse('workNotices', WorkNotice.fromJson);
       final newNotifications=(notificationSnapshot?['notifications'] as List? ?? [])
@@ -324,6 +325,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       teams..clear()..addAll(newTeams);
       groups..clear()..addAll(newGroups);
       events..clear()..addAll(newEvents);
+      teamNotices..clear()..addAll(newTeamNotices);
       complaints..clear()..addAll(newComplaints);
       workNotices..clear()..addAll(newNotices);
       notifications..clear()..addAll(newNotifications);
@@ -481,10 +483,11 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       'members': desired.map((member)=>member.toJson()).toList(),
     }));
   }
-  @override void postMessage(String groupId,String text) =>
-      _background(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
+  @override void postMessage(String groupId,String text,{String? teamId}) =>
+      _background(() => api.request('POST', '/groups/$groupId/messages',
+        body:{'text':text,'teamId':teamId}));
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-      {Map<String,double>? hours, PermitEvidence? permit}) async {
+      {Map<String,double>? hours, PermitEvidence? permit,String? teamId}) async {
     if (permit==null || !permit.isValid) {
       throw StateError('A verified Work Permit is required.');
     }
@@ -494,12 +497,13 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       'hours': entry.value ? (hours?[entry.key] ?? 8.0) : 0.0
     }).toList();
     await _submit(() => api.multipart('/attendance/publish', {
-      'groupId':groupId,'workDate':dayKey(date),
+      'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
       'confirmedCode':permit.code,'linesJson':jsonEncode(members)
     },fileField:'permit',filePath:permit.imagePath));
   }
-  @override void sendComplaint(String groupId,String text) =>
-      _background(() => api.request('POST','/groups/$groupId/complaints',body:{'text':text}));
+  @override void sendComplaint(String groupId,String text,{String? teamId}) =>
+      _background(() => api.request('POST','/groups/$groupId/complaints',
+        body:{'text':text,'teamId':teamId}));
   Future<String> registerWorkerRemote({required String name,required String username,
       required double hourlyRate,required String password,String requestedRole='member'}) async {
     return _submit(() async {
@@ -531,21 +535,27 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         'company':company,'location':location,'date':dayKey(date),
         'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
       }));
-  @override void setComplaintStatus(String groupId,String id,String status) =>
+  @override void setComplaintStatus(String groupId,String id,String status,{String? teamId}) =>
       _background(() => api.request('POST',
-        '/groups/$groupId/complaints/$id/status',body:{'status':status}));
+        '/groups/$groupId/complaints/$id/status',body:{'status':status,'teamId':teamId}));
   @override Future<void> approveAttendance(String reportId) async {
     await _submit(() => api.request('POST','/attendance/$reportId/approve'));
   }
-  Future<void> sendMessageRemote(String groupId,String text) async {
-    await _submit(() => api.request('POST', '/groups/$groupId/messages',body:{'text':text}));
+  Future<void> sendMessageRemote(String groupId,String text,{String? teamId}) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/messages',
+      body:{'text':text,'teamId':teamId}));
   }
-  Future<void> sendComplaintRemote(String groupId,String text) async {
-    await _submit(() => api.request('POST', '/groups/$groupId/complaints',body:{'text':text}));
+  Future<void> sendComplaintRemote(String groupId,String text,{String? teamId}) async {
+    await _submit(() => api.request('POST', '/groups/$groupId/complaints',
+      body:{'text':text,'teamId':teamId}));
   }
-  Future<void> setComplaintStatusRemote(String groupId,String id,String status) async {
+  Future<void> setComplaintStatusRemote(String groupId,String id,String status,{String? teamId}) async {
     await _submit(() => api.request('POST', '/groups/$groupId/complaints/$id/status',
-        body:{'status':status}));
+        body:{'status':status,'teamId':teamId}));
+  }
+  Future<void> publishTeamNoticeRemote(String groupId,String teamId,String title,String text) async {
+    await _submit(() => api.request('POST',
+      '/groups/$groupId/teams/$teamId/notices',body:{'title':title,'text':text}));
   }
   Future<void> saveWorkerRemote(String id, {required String name,
       required String username, required double rate}) async {
