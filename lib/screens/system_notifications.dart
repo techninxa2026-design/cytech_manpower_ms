@@ -14,8 +14,10 @@ import 'inventory_center.dart';
 import 'worker_rates_page.dart';
 
 class SystemNotificationsCenter extends StatefulWidget {
-  const SystemNotificationsCenter({super.key, required this.store});
+  const SystemNotificationsCenter({super.key, required this.store,
+    this.initialNotificationId});
   final AppStore store;
+  final String? initialNotificationId;
 
   @override
   State<SystemNotificationsCenter> createState() =>
@@ -24,6 +26,22 @@ class SystemNotificationsCenter extends StatefulWidget {
 
 class _SystemNotificationsCenterState extends State<SystemNotificationsCenter> {
   bool _unreadOnly = false;
+  @override void initState(){
+    super.initState();
+    if(widget.initialNotificationId!=null){
+      WidgetsBinding.instance.addPostFrameCallback((_)async{
+        if(!mounted)return;
+        if(widget.store is ProductionAppStore){
+          try{await (widget.store as ProductionAppStore).refresh();}
+          catch(_){/* Show the inbox even if a background refresh fails. */}
+        }
+        if(!mounted)return;
+        final match=widget.store.notifications.where((n)=>
+          n.id==widget.initialNotificationId).firstOrNull;
+        if(match!=null)await _openNotification(match);
+      });
+    }
+  }
   bool _busy = false;
 
   Future<void> _markRead(SystemNotification item) async {
