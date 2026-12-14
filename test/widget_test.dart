@@ -873,7 +873,7 @@ void main(){
     await tester.tap(review);await tester.pumpAndSettle();
     expect(find.byType(AttendanceRecordDetail),findsOneWidget);
     await tester.tap(find.byKey(const Key('approve_attendance')));await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm approval'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve'));await tester.pumpAndSettle();
     expect(store.attendanceById(report.id)!.approvals.containsKey('fahim'),isTrue);
     expect(find.byKey(const Key('approve_attendance')),findsNothing);
     final approvalText=find.text('ENGINEER APPROVED');
