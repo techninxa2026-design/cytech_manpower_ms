@@ -36,6 +36,52 @@ void main(){
   });
   tearDown(()async{await evidenceDirectory.delete(recursive:true);});
 
+  test('Team Work Events stay isolated and Admin permanently deletes records',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveGroupTeams('group-1',[
+        GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
+        GroupTeamAssignment(teamId:'team-2',role:'auto',assignedOn:'2026-12-14')
+      ]);
+      final event=store.createWorkEvent(groupId:'group-1',teamId:'team-1',
+        title:'QA Equipment Installation',description:'Wiring and verification',
+        startDate:DateTime.now(),memberIds:['ayesha','fahim']);
+      expect(store.workEventsFor('group-1','team-1').single.id,event.id);
+      expect(store.workEventsFor('group-1','team-2'),isEmpty);
+      expect(event.endDate,isNull);
+      store.endWorkEvent('group-1','team-1',event.id);
+      expect(store.workEventsFor('group-1','team-1').single.completed,isTrue);
+      store.deleteTeamActivity('group-1','team-1','workevent',event.id);
+      expect(store.workEventsFor('group-1','team-1'),isEmpty);
+      expect(store.events.any((e)=>e.referenceId==event.id),isFalse);
+    }finally{store.dispose();}
+  });
+
+  testWidgets('GetX Work Events tab reacts to Team updates without navigation',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    store.saveGroupTeams('group-1',[
+      GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14')
+    ]);
+    try{
+      await tester.pumpWidget(GetMaterialApp(theme:cytechTheme(),
+        home:GroupRoom(store:store,groupId:'group-1',teamId:'team-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work Events'));
+      await tester.pumpAndSettle();
+      expect(find.text('Work events'),findsOneWidget);
+      final created=store.createWorkEvent(groupId:'group-1',teamId:'team-1',
+        title:'Reactive Team Safety Event',description:'Safety briefing',
+        startDate:DateTime.now(),memberIds:['ayesha']);
+      await tester.pumpAndSettle();
+      expect(find.text('Reactive Team Safety Event'),findsOneWidget);
+      expect(find.byKey(const Key('declare_work_event')),findsOneWidget);
+      expect(find.byKey(ValueKey('work_event_${created.id}')),findsOneWidget);
+    }finally{
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
+  });
+
   test('production refresh joins a concurrent in-flight request',() async {
     final api=_RecordingManpowerApi();
     final store=ProductionAppStore(api:api);
