@@ -126,6 +126,136 @@ class _GroupRoomState extends State<GroupRoom>{
       if(tab==0)_composer(),
     ])));
   });
+  Widget _teamDirectory(WorkGroup g){
+    final s=widget.store,links=s.roomLinks(g);
+    return Scaffold(body:SafeArea(child:Column(children:[
+      AppPageHeader(title:g.name,subtitle:'GROUP / TEAM WORKSPACES'),
+      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,28),children:[
+        Container(padding:const EdgeInsets.all(19),decoration:BoxDecoration(
+          color:cyNavy,borderRadius:BorderRadius.circular(22)),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Icon(Icons.account_tree_rounded,color:cyOrange,size:30),
+            const SizedBox(height:12),
+            const Text('One group. Dedicated teams.',style:TextStyle(
+              color:Colors.white,fontSize:22,fontWeight:FontWeight.w900)),
+            const SizedBox(height:7),
+            const Text('Each Team has its own chat, notices, attendance and issues. '
+              'Only its members can access the Team workspace.',
+              style:TextStyle(color:Color(0xFFD5E7E9),fontSize:12,height:1.6)),
+          ])),
+        const SizedBox(height:19),
+        SectionTitle('Teams in this Group',action:'${links.length} TEAMS'),
+        if(links.isEmpty)const EmptyPanel(title:'No assigned Team',
+          message:'Ask your administrator to link your Team to this Group.'),
+        for(final link in links)Padding(padding:const EdgeInsets.only(bottom:12),
+          child:CyCard(onTap:()=>navigate(GroupRoom(store:s,groupId:g.id,
+            teamId:link.teamId)),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[
+                Container(height:50,width:50,decoration:BoxDecoration(
+                  color:cyOrangeSoft,borderRadius:BorderRadius.circular(15)),
+                  child:const Icon(Icons.groups_rounded,color:cyOrange,size:25)),
+                const SizedBox(width:11),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(s.teams.where((t)=>t.id==link.teamId)
+                    .map((t)=>t.name).firstOrNull??'Assigned Team',
+                    style:const TextStyle(color:cyNavy,fontSize:15,fontWeight:FontWeight.w900)),
+                  const SizedBox(height:5),
+                  Text('${s.roomMemberIds(g,link.teamId).length} active members',
+                    style:const TextStyle(color:cyMuted,fontSize:11)),
+                ])),
+                const Icon(Icons.arrow_forward_ios_rounded,color:cyOrange,size:18),
+              ]),
+              const SizedBox(height:10),
+              const Text('CHAT   ·   NOTICES   ·   ATTENDANCE   ·   ISSUES',
+                style:TextStyle(fontSize:9,color:cyMuted,letterSpacing:.5,
+                  fontWeight:FontWeight.w800)),
+            ]))),
+        if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:14),
+          child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
+            onPressed:()=>navigate(AssignmentEditor(store:s,groupId:g.id)),
+            icon:const Icon(Icons.settings_outlined),
+            label:const Text('MANAGE ASSIGNED TEAMS')))),
+      ])),
+    ])));
+  }
+
+  Future<void> _createTeamNotice(WorkGroup g)async{
+    final teamId=widget.teamId;
+    if(teamId==null||!widget.store.canPublishTeam(g,teamId))return;
+    final title=TextEditingController(),message=TextEditingController();
+    try{
+      await showDialog<void>(context:context,builder:(dialogContext)=>AlertDialog(
+        title:const Text('Publish Team notice'),
+        content:SizedBox(width:460,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          TextField(controller:title,maxLength:140,
+            decoration:const InputDecoration(labelText:'Notice title')),
+          const SizedBox(height:8),
+          TextField(controller:message,maxLength:3000,minLines:3,maxLines:6,
+            decoration:const InputDecoration(labelText:'Message')),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext),
+            child:const Text('CANCEL')),
+          FilledButton(onPressed:()async{
+            if(title.text.trim().length<3||message.text.trim().isEmpty){
+              toast(dialogContext,'Enter a title and notice message.');return;
+            }
+            try{
+              if(widget.store is ProductionAppStore){
+                await (widget.store as ProductionAppStore).publishTeamNoticeRemote(
+                  g.id,teamId,title.text,message.text);
+              }else{
+                widget.store.publishTeamNotice(g.id,teamId,title.text,message.text);
+              }
+              if(dialogContext.mounted)Navigator.pop(dialogContext);
+              if(mounted)toast(context,'Team notice published');
+            }catch(e){
+              if(dialogContext.mounted)toast(dialogContext,'Notice not published: $e');
+            }
+          },child:const Text('PUBLISH')),
+        ],
+      ));
+    }finally{title.dispose();message.dispose();}
+  }
+
+  Widget _teamNotices(WorkGroup g){
+    final teamId=widget.teamId;
+    if(teamId==null)return const Center(child:Text('Select a Team to view its notices'));
+    final s=widget.store,notices=s.teamNoticesFor(g.id,teamId);
+    return ListView(padding:const EdgeInsets.fromLTRB(17,14,17,25),children:[
+      const Text('TEAM NOTICE BOARD',style:TextStyle(color:cyOrange,fontSize:10,
+        letterSpacing:1.4,fontWeight:FontWeight.w900)),
+      const SizedBox(height:7),
+      const Text('Updates for your Team',style:TextStyle(color:cyNavy,
+        fontSize:21,fontWeight:FontWeight.w900)),
+      const SizedBox(height:6),
+      const Text('Private announcements for the selected Team in this Group.',
+        style:TextStyle(color:cyMuted,fontSize:12)),
+      if(s.canPublishTeam(g,teamId))Padding(padding:const EdgeInsets.symmetric(vertical:15),
+        child:SizedBox(width:double.infinity,child:FilledButton.icon(
+          onPressed:()=>_createTeamNotice(g),
+          icon:const Icon(Icons.campaign_rounded),label:const Text('PUBLISH NOTICE')))),
+      const SizedBox(height:12),
+      if(notices.isEmpty)const EmptyPanel(title:'No Team notices yet',
+        message:'Team announcements will appear here.'),
+      for(final n in notices)Padding(padding:const EdgeInsets.only(bottom:12),
+        child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            const Icon(Icons.notifications_active_outlined,color:cyOrange),
+            const SizedBox(width:9),
+            Expanded(child:Text(n.title,style:const TextStyle(color:cyNavy,
+              fontWeight:FontWeight.w900,fontSize:14))),
+          ]),
+          const SizedBox(height:10),
+          Text(n.text,style:const TextStyle(color:cyNavy,height:1.55)),
+          const SizedBox(height:10),
+          Text('${n.authorName} · ${n.createdAt.length>=10?n.createdAt.substring(0,10):n.createdAt}',
+            style:const TextStyle(color:cyMuted,fontSize:10)),
+        ]))),
+    ]);
+  }
+
   Widget _tabButton(int index,String label,IconData icon,{int badge=0}){
     final active=tab==index;
     return SizedBox(width:84,child:InkWell(onTap:()=>setState(()=>tab=index),
@@ -564,7 +694,7 @@ class _GroupRoomState extends State<GroupRoom>{
             Text('Assigned '+a.assignedOn,style:const TextStyle(
               color:cyMuted,fontSize:10))
           ])),
-          StatusPill(a.role.toUpperCase()),
+          StatusPill(s.roomRole(g,widget.teamId,a.personId).toUpperCase()),
         ]))),
       const SizedBox(height:11),
       const InfoBanner('An admin manages group assignments. Supervisors publish attendance; '
