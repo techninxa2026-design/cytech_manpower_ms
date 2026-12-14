@@ -88,7 +88,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
           SizedBox(width:double.infinity,child:OutlinedButton.icon(
             key:ValueKey('engineer_review_'+a.id),
             onPressed:()=>_open(context,a),icon:Icon(completed?Icons.visibility_outlined:Icons.fact_check_rounded,size:17),
-            label:Text(completed?'View approval':'Review & approve'))),
+            label:Text(completed?'View approval':'Review attendance'))),
         ]))),
       if(s is ProductionAppStore)
         const InfoBanner('Approvals are individual and saved to the Cytech server. '

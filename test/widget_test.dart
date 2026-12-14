@@ -177,6 +177,73 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('linked Teams keep messages, issues, attendance and notices isolated',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveTeam(id:'team-a',name:'Alpha Team',description:'',members:['ayesha','fahim']);
+      store.saveTeam(id:'team-b',name:'Beta Team',description:'',members:['sadia','rafi']);
+      final gid=store.saveGroup(name:'Isolated Site',description:'Separate crews');
+      store.saveGroupTeams(gid,[
+        GroupTeamAssignment(teamId:'team-a',role:'supervisor',assignedOn:'2026-12-14'),
+        GroupTeamAssignment(teamId:'team-b',role:'engineer',assignedOn:'2026-12-14')
+      ]);
+      store.postMessage(gid,'Alpha only',teamId:'team-a');
+      store.publishTeamNotice(gid,'team-a','Alpha schedule','Tomorrow at 08:00');
+      store.sendComplaint(gid,'Beta problem',teamId:'team-b');
+      expect(store.groupEvents(gid,teamId:'team-a').map((e)=>e.text),
+        contains('Alpha only'));
+      expect(store.groupEvents(gid,teamId:'team-b').map((e)=>e.text),
+        isNot(contains('Alpha only')));
+      expect(store.teamNoticesFor(gid,'team-b'),isEmpty);
+      expect(store.teamNoticesFor(gid,'team-a').single.title,'Alpha schedule');
+      store.enter(username:'sadia');
+      expect(store.canEnterTeam(store.group(gid),'team-a'),isFalse);
+      expect(store.canEnterTeam(store.group(gid),'team-b'),isTrue);
+      expect(store.roomRole(store.group(gid),'team-b','sadia'),'engineer');
+    }finally{store.dispose();}
+  });
+
+  testWidgets('Groups show Teams first and navigate to separate Team room',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final groupId=store.saveGroup(name:'QA Two Teams',description:'Privacy');
+      store.saveGroupTeams(groupId,[
+        GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
+        GroupTeamAssignment(teamId:'team-2',role:'auto',assignedOn:'2026-12-14')
+      ]);
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+        home:GroupRoom(store:store,groupId:groupId)));
+      await tester.pumpAndSettle();
+      expect(find.text('One group. Dedicated teams.'),findsOneWidget);
+      expect(find.text('Site Operations'),findsOneWidget);
+      expect(find.text('Logistics Unit'),findsOneWidget);
+      expect(find.byKey(const Key('group_chat_input')),findsNothing);
+      await tester.tap(find.text('Site Operations'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('group_chat_input')),findsOneWidget);
+      await tester.enterText(find.byKey(const Key('group_chat_input')),'Scoped QA');
+      await tester.tap(find.byKey(const Key('send_chat')));
+      await tester.pump();
+      expect(store.groupEvents(groupId,teamId:'team-1').last.text,'Scoped QA');
+      expect(store.groupEvents(groupId,teamId:'team-2'),isEmpty);
+    }finally{store.dispose();}
+  });
+
+  test('team notification links and model fields survive decoding',(){
+    final notice=SystemNotification.fromJson({
+      'id':'n-1','title':'New team notice','message':'Check workspace',
+      'category':'operations','priority':'important','audienceType':'system',
+      'createdByName':'Supervisor','createdAt':'2026-12-14T00:00:00Z',
+      'groupId':'group-1','teamId':'team-2','isRead':false
+    });
+    expect(notice.groupId,'group-1');
+    expect(notice.teamId,'team-2');
+    final event=GroupEvent.fromJson(GroupEvent(id:'e',groupId:'group-1',
+      teamId:'team-2',authorId:'sup',kind:'chat',text:'Hi',
+      timestamp:'2026-12-14T00:00:00Z').toJson());
+    expect(event.teamId,'team-2');
+  });
+
   test('team save sends permanent selection with Engineer in the same API request',()async{
     final api=_RecordingManpowerApi();api.token='session-test';
     final store=ProductionAppStore(api:api);
@@ -806,7 +873,7 @@ void main(){
     await tester.tap(review);await tester.pumpAndSettle();
     expect(find.byType(AttendanceRecordDetail),findsOneWidget);
     await tester.tap(find.byKey(const Key('approve_attendance')));await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm approval'));await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of:find.byType(AlertDialog),matching:find.text('Approve')));await tester.pumpAndSettle();
     expect(store.attendanceById(report.id)!.approvals.containsKey('fahim'),isTrue);
     expect(find.byKey(const Key('approve_attendance')),findsNothing);
     final approvalText=find.text('ENGINEER APPROVED');

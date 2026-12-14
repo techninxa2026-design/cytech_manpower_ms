@@ -81,7 +81,7 @@ class _EngineerApproveActionState extends State<EngineerApproveAction>{
         ', including workers, hours and available Work Permit. Your name and approval time will be recorded.'),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm approval')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Approve')),
       ]));
     if(yes!=true||!mounted)return;
     setState(()=>saving=true);
@@ -97,6 +97,6 @@ class _EngineerApproveActionState extends State<EngineerApproveAction>{
     return SizedBox(width:double.infinity,child:FilledButton.icon(
       key:const Key('approve_attendance'),onPressed:saving?null:approve,
       icon:const Icon(Icons.verified_rounded),
-      label:Text(saving?'Saving approval…':'Approve attendance')));
+      label:Text(saving?'Saving…':'Approve')));
   });
 }

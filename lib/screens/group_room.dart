@@ -13,8 +13,8 @@ import 'attendance_records.dart';
 import 'attendance_approval_widgets.dart';
 
 class GroupRoom extends StatefulWidget{
-  const GroupRoom({super.key,required this.store,required this.groupId,this.initialTab=0});
-  final AppStore store;final String groupId;final int initialTab;
+  const GroupRoom({super.key,required this.store,required this.groupId,this.initialTab=0,this.teamId});
+  final AppStore store;final String groupId;final int initialTab;final String? teamId;
   @override State<GroupRoom> createState()=>_GroupRoomState();
 }
 class _GroupRoomState extends State<GroupRoom>{
@@ -27,8 +27,8 @@ class _GroupRoomState extends State<GroupRoom>{
     final text=message.text;
     try{
       if(widget.store is ProductionAppStore){
-        await (widget.store as ProductionAppStore).sendMessageRemote(widget.groupId,text);
-      }else{widget.store.postMessage(widget.groupId,text);}
+        await (widget.store as ProductionAppStore).sendMessageRemote(widget.groupId,text,teamId:widget.teamId);
+      }else{widget.store.postMessage(widget.groupId,text,teamId:widget.teamId);}
       message.clear();
       WidgetsBinding.instance.addPostFrameCallback((_){
         if(scroll.hasClients)scroll.animateTo(scroll.position.maxScrollExtent,
@@ -43,7 +43,12 @@ class _GroupRoomState extends State<GroupRoom>{
     if(found.isEmpty)return const Scaffold(body:SafeArea(child:Center(child:Text('Group deleted'))));
     final g=found.first,s=widget.store;
     if(!s.canSee(g))return const Scaffold(body:SafeArea(child:Center(child:Text('You are not assigned to this group'))));
-    final notices=s.reportsFor(g.id),issues=s.complaintsFor(g.id);
+    if(g.teamAssignments.isNotEmpty&&widget.teamId==null)return _teamDirectory(g);
+    if(!s.canEnterTeam(g,widget.teamId))return const Scaffold(
+      body:SafeArea(child:Center(child:Text('You are not assigned to this Team'))));
+    final notices=s.reportsFor(g.id,teamId:widget.teamId),
+      issues=s.complaintsFor(g.id,teamId:widget.teamId);
+    final team=s.teams.where((t)=>t.id==widget.teamId).firstOrNull;
     return Scaffold(body:SafeArea(child:Column(children:[
       Container(color:cyNavy,child:Column(children:[
         Padding(padding:const EdgeInsets.fromLTRB(10,13,13,14),child:Row(children:[
@@ -51,10 +56,11 @@ class _GroupRoomState extends State<GroupRoom>{
             icon:const Icon(Icons.arrow_back_ios_new_rounded,color:Colors.white,size:19)),
           GroupArtwork(group:g,size:45),const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(g.name,maxLines:1,overflow:TextOverflow.ellipsis,
+            Text(team?.name??g.name,maxLines:1,overflow:TextOverflow.ellipsis,
               style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:15)),
             const SizedBox(height:4),
-            Text(g.members.length.toString()+' MEMBERS · '+s.roleFor(g).toUpperCase(),
+            Text(s.roomMemberIds(g,widget.teamId).length.toString()+
+              ' MEMBERS · '+s.roomRole(g,widget.teamId,s.currentUserId).toUpperCase(),
               style:const TextStyle(color:Color(0xFFB1C8D9),fontSize:10,
                 fontWeight:FontWeight.w800,letterSpacing:.4))
           ])),
@@ -80,7 +86,7 @@ class _GroupRoomState extends State<GroupRoom>{
                 }
               }
             },itemBuilder:(_)=>[
-              const PopupMenuItem(value:'assign',child:Text('Manage assignments')),
+              const PopupMenuItem(value:'assign',child:Text('Manage Teams')),
               const PopupMenuItem(value:'edit',child:Text('Edit group')),
               const PopupMenuItem(value:'delete',child:Text('Delete group')),
             ])
@@ -93,33 +99,166 @@ class _GroupRoomState extends State<GroupRoom>{
           if(notices.isNotEmpty)StatusPill(notices.length.toString()+' NOTICES',
             tint:Colors.white,background:const Color(0xFF20405B)),
           const Spacer(),
-          if(s.canPublish(g))
-            InkWell(onTap:()=>navigate(AttendanceEditor(store:s,groupId:g.id)),
+          if(s.canPublishTeam(g,widget.teamId))
+            InkWell(onTap:()=>navigate(AttendanceEditor(store:s,groupId:g.id,teamId:widget.teamId)),
               child:const Icon(Icons.add_circle_rounded,color:cyOrange,size:24)),
-          if(s.canComplain(g))
-            InkWell(onTap:()=>navigate(ComplaintEditor(store:s,groupId:g.id)),
+          if(s.canComplainTeam(g,widget.teamId))
+            InkWell(onTap:()=>navigate(ComplaintEditor(store:s,groupId:g.id,teamId:widget.teamId)),
               child:const Icon(Icons.report_problem_rounded,color:cyOrange,size:24)),
         ])),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,8),
-        child:Row(children:[
+        child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           _tabButton(0,'Chat',Icons.chat_bubble_outline_rounded),
-          _tabButton(1,'Notices',Icons.campaign_outlined,badge:notices.length),
+          _tabButton(1,'Attendance',Icons.fact_check_outlined,badge:notices.length),
+          if(widget.teamId!=null)_tabButton(4,'Notices',Icons.campaign_outlined,
+            badge:s.teamNoticesFor(g.id,widget.teamId!).length),
           _tabButton(2,'Issues',Icons.report_gmailerrorred_outlined,badge:issues.length),
           _tabButton(3,'People',Icons.people_outline_rounded),
-        ])),
+        ]))),
       Expanded(child:switch(tab){
         1=>_notices(notices,g),
         2=>_issues(issues,g),
         3=>_people(g),
+        4=>_teamNotices(g),
         _=>_chat(g),
       }),
       if(tab==0)_composer(),
     ])));
   });
+  Widget _teamDirectory(WorkGroup g){
+    final s=widget.store,links=s.roomLinks(g);
+    return Scaffold(body:SafeArea(child:Column(children:[
+      AppPageHeader(title:g.name,subtitle:'GROUP / TEAM WORKSPACES'),
+      Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,28),children:[
+        Container(padding:const EdgeInsets.all(19),decoration:BoxDecoration(
+          color:cyNavy,borderRadius:BorderRadius.circular(22)),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Icon(Icons.account_tree_rounded,color:cyOrange,size:30),
+            const SizedBox(height:12),
+            const Text('One group. Dedicated teams.',style:TextStyle(
+              color:Colors.white,fontSize:22,fontWeight:FontWeight.w900)),
+            const SizedBox(height:7),
+            const Text('Each Team has its own chat, notices, attendance and issues. '
+              'Only its members can access the Team workspace.',
+              style:TextStyle(color:Color(0xFFD5E7E9),fontSize:12,height:1.6)),
+          ])),
+        const SizedBox(height:19),
+        SectionTitle('Teams in this Group',action:'${links.length} TEAMS'),
+        if(links.isEmpty)const EmptyPanel(title:'No assigned Team',
+          message:'Ask your administrator to link your Team to this Group.'),
+        for(final link in links)Padding(padding:const EdgeInsets.only(bottom:12),
+          child:CyCard(onTap:()=>navigate(GroupRoom(store:s,groupId:g.id,
+            teamId:link.teamId)),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[
+                Container(height:50,width:50,decoration:BoxDecoration(
+                  color:cyOrangeSoft,borderRadius:BorderRadius.circular(15)),
+                  child:const Icon(Icons.groups_rounded,color:cyOrange,size:25)),
+                const SizedBox(width:11),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(s.teams.where((t)=>t.id==link.teamId)
+                    .map((t)=>t.name).firstOrNull??'Assigned Team',
+                    style:const TextStyle(color:cyNavy,fontSize:15,fontWeight:FontWeight.w900)),
+                  const SizedBox(height:5),
+                  Text('${s.roomMemberIds(g,link.teamId).length} active members',
+                    style:const TextStyle(color:cyMuted,fontSize:11)),
+                ])),
+                const Icon(Icons.arrow_forward_ios_rounded,color:cyOrange,size:18),
+              ]),
+              const SizedBox(height:10),
+              const Text('CHAT   ·   NOTICES   ·   ATTENDANCE   ·   ISSUES',
+                style:TextStyle(fontSize:9,color:cyMuted,letterSpacing:.5,
+                  fontWeight:FontWeight.w800)),
+            ]))),
+        if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:14),
+          child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
+            onPressed:()=>navigate(AssignmentEditor(store:s,groupId:g.id)),
+            icon:const Icon(Icons.settings_outlined),
+            label:const Text('MANAGE ASSIGNED TEAMS')))),
+      ])),
+    ])));
+  }
+
+  Future<void> _createTeamNotice(WorkGroup g)async{
+    final teamId=widget.teamId;
+    if(teamId==null||!widget.store.canPublishTeam(g,teamId))return;
+    final title=TextEditingController(),message=TextEditingController();
+    try{
+      await showDialog<void>(context:context,builder:(dialogContext)=>AlertDialog(
+        title:const Text('Publish Team notice'),
+        content:SizedBox(width:460,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          TextField(controller:title,maxLength:140,
+            decoration:const InputDecoration(labelText:'Notice title')),
+          const SizedBox(height:8),
+          TextField(controller:message,maxLength:3000,minLines:3,maxLines:6,
+            decoration:const InputDecoration(labelText:'Message')),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext),
+            child:const Text('CANCEL')),
+          FilledButton(onPressed:()async{
+            if(title.text.trim().length<3||message.text.trim().isEmpty){
+              toast(dialogContext,'Enter a title and notice message.');return;
+            }
+            try{
+              if(widget.store is ProductionAppStore){
+                await (widget.store as ProductionAppStore).publishTeamNoticeRemote(
+                  g.id,teamId,title.text,message.text);
+              }else{
+                widget.store.publishTeamNotice(g.id,teamId,title.text,message.text);
+              }
+              if(dialogContext.mounted)Navigator.pop(dialogContext);
+              if(mounted)toast(context,'Team notice published');
+            }catch(e){
+              if(dialogContext.mounted)toast(dialogContext,'Notice not published: $e');
+            }
+          },child:const Text('PUBLISH')),
+        ],
+      ));
+    }finally{title.dispose();message.dispose();}
+  }
+
+  Widget _teamNotices(WorkGroup g){
+    final teamId=widget.teamId;
+    if(teamId==null)return const Center(child:Text('Select a Team to view its notices'));
+    final s=widget.store,notices=s.teamNoticesFor(g.id,teamId);
+    return ListView(padding:const EdgeInsets.fromLTRB(17,14,17,25),children:[
+      const Text('TEAM NOTICE BOARD',style:TextStyle(color:cyOrange,fontSize:10,
+        letterSpacing:1.4,fontWeight:FontWeight.w900)),
+      const SizedBox(height:7),
+      const Text('Updates for your Team',style:TextStyle(color:cyNavy,
+        fontSize:21,fontWeight:FontWeight.w900)),
+      const SizedBox(height:6),
+      const Text('Private announcements for the selected Team in this Group.',
+        style:TextStyle(color:cyMuted,fontSize:12)),
+      if(s.canPublishTeam(g,teamId))Padding(padding:const EdgeInsets.symmetric(vertical:15),
+        child:SizedBox(width:double.infinity,child:FilledButton.icon(
+          onPressed:()=>_createTeamNotice(g),
+          icon:const Icon(Icons.campaign_rounded),label:const Text('PUBLISH NOTICE')))),
+      const SizedBox(height:12),
+      if(notices.isEmpty)const EmptyPanel(title:'No Team notices yet',
+        message:'Team announcements will appear here.'),
+      for(final n in notices)Padding(padding:const EdgeInsets.only(bottom:12),
+        child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            const Icon(Icons.notifications_active_outlined,color:cyOrange),
+            const SizedBox(width:9),
+            Expanded(child:Text(n.title,style:const TextStyle(color:cyNavy,
+              fontWeight:FontWeight.w900,fontSize:14))),
+          ]),
+          const SizedBox(height:10),
+          Text(n.text,style:const TextStyle(color:cyNavy,height:1.55)),
+          const SizedBox(height:10),
+          Text('${n.authorName} · ${n.createdAt.length>=10?n.createdAt.substring(0,10):n.createdAt}',
+            style:const TextStyle(color:cyMuted,fontSize:10)),
+        ]))),
+    ]);
+  }
+
   Widget _tabButton(int index,String label,IconData icon,{int badge=0}){
     final active=tab==index;
-    return Expanded(child:InkWell(onTap:()=>setState(()=>tab=index),
+    return SizedBox(width:84,child:InkWell(onTap:()=>setState(()=>tab=index),
       borderRadius:BorderRadius.circular(11),
       child:Container(padding:const EdgeInsets.symmetric(vertical:10),
         decoration:BoxDecoration(color:active?cyOrangeSoft:Colors.transparent,
@@ -139,8 +278,9 @@ class _GroupRoomState extends State<GroupRoom>{
         ]))));
   }
   Widget _chat(WorkGroup g){
-    final s=widget.store,list=s.groupEvents(g.id),notices=s.reportsFor(g.id),
-      issues=s.complaintsFor(g.id);
+    final s=widget.store,list=s.groupEvents(g.id,teamId:widget.teamId),
+      notices=s.reportsFor(g.id,teamId:widget.teamId),
+      issues=s.complaintsFor(g.id,teamId:widget.teamId);
     return ListView(controller:scroll,padding:const EdgeInsets.fromLTRB(15,12,15,16),children:[
       if(notices.isNotEmpty||issues.isNotEmpty)CyCard(color:const Color(0xFFFFFAF6),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -246,9 +386,9 @@ class _GroupRoomState extends State<GroupRoom>{
       const SizedBox(height:6),
       const Text('Published by group supervisors and administrators.',
         style:TextStyle(color:cyMuted,fontSize:11,height:1.6)),
-      if(widget.store.canPublish(g))Padding(padding:const EdgeInsets.only(top:15),
+      if(widget.store.canPublishTeam(g,widget.teamId))Padding(padding:const EdgeInsets.only(top:15),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          onPressed:()=>navigate(AttendanceEditor(store:widget.store,groupId:g.id)),
+          onPressed:()=>navigate(AttendanceEditor(store:widget.store,groupId:g.id,teamId:widget.teamId)),
           icon:const Icon(Icons.add_rounded),label:const Text('PUBLISH ATTENDANCE NOTICE')))),
       const SizedBox(height:14),
       if(notices.isEmpty)const EmptyPanel(title:'No attendance reports',
@@ -309,7 +449,7 @@ class _GroupRoomState extends State<GroupRoom>{
               catch(e){if(context.mounted)toast(context,'Permit unavailable: $e');}
               if(context.mounted)navigate(AttendanceRecordDetail(store:s,report:n,effective:s.isCurrentAttendance(n)));
             },
-            icon:const Icon(Icons.verified_outlined,size:18),label:const Text('Review & approve attendance'))),
+            icon:const Icon(Icons.verified_outlined,size:18),label:const Text('Review attendance'))),
         ],
         const SizedBox(height:10),
         InkWell(onTap:()=>_showReport(n),child:const Row(
@@ -387,9 +527,9 @@ class _GroupRoomState extends State<GroupRoom>{
       const SizedBox(height:7),
       const Text('Problems raised by engineers stay visible until resolved.',
         style:TextStyle(color:cyMuted,fontSize:11,height:1.6)),
-      if(widget.store.canComplain(g))Padding(padding:const EdgeInsets.only(top:15),
+      if(widget.store.canComplainTeam(g,widget.teamId))Padding(padding:const EdgeInsets.only(top:15),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
-          onPressed:()=>navigate(ComplaintEditor(store:widget.store,groupId:g.id)),
+          onPressed:()=>navigate(ComplaintEditor(store:widget.store,groupId:g.id,teamId:widget.teamId)),
           icon:const Icon(Icons.add_rounded),label:const Text('RAISE AN ENGINEERING COMPLAINT')))),
       const SizedBox(height:12),
       Row(children:[
@@ -468,7 +608,7 @@ class _GroupRoomState extends State<GroupRoom>{
       backgroundColor:cyCanvas,builder:(ctx)=>WorkforceReactive(store:widget.store,builder:(ctx,_){
         final match=widget.store.complaints.where((x)=>x.id==c.id);
         if(match.isEmpty)return const SizedBox.shrink();
-        final item=match.first,canReview=widget.store.canReview(widget.store.group(widget.groupId));
+        final item=match.first,canReview=widget.store.canPublishTeam(widget.store.group(widget.groupId),widget.teamId);
         return SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,8,20,30),
           child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             const Text('ENGINEERING INCIDENT',style:TextStyle(
@@ -498,8 +638,8 @@ class _GroupRoomState extends State<GroupRoom>{
                       try{
                         if(widget.store is ProductionAppStore){
                           await (widget.store as ProductionAppStore)
-                            .setComplaintStatusRemote(widget.groupId,item.id,status);
-                        }else{widget.store.setComplaintStatus(widget.groupId,item.id,status);}
+                            .setComplaintStatusRemote(widget.groupId,item.id,status,teamId:widget.teamId);
+                        }else{widget.store.setComplaintStatus(widget.groupId,item.id,status,teamId:widget.teamId);}
                       }catch(e){if(ctx.mounted)toast(ctx,'Status not saved: $e');}
                     }),
               ]),
@@ -519,7 +659,7 @@ class _GroupRoomState extends State<GroupRoom>{
       const Text('Teams and people.',style:TextStyle(color:cyNavy,
         fontSize:23,fontWeight:FontWeight.w900)),
       const SizedBox(height:7),
-      Text(g.members.length.toString()+' assigned people can access this conversation.',
+      Text(s.roomMemberIds(g,widget.teamId).length.toString()+' assigned Team members can access this conversation.',
         style:const TextStyle(color:cyMuted,fontSize:11)),
       if(s.isAdmin)Padding(padding:const EdgeInsets.only(top:15),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -542,9 +682,9 @@ class _GroupRoomState extends State<GroupRoom>{
           ]))),
       ],
       const SizedBox(height:17),
-      if(g.members.isEmpty)const EmptyPanel(title:'No members assigned',
+      if(widget.store.roomMemberIds(g,widget.teamId).isEmpty)const EmptyPanel(title:'No members assigned',
         message:'Choose one or more existing teams to populate this group.'),
-      for(final a in g.members)Padding(padding:const EdgeInsets.only(bottom:8),
+      for(final a in g.members.where((m)=>widget.store.roomMemberIds(g,widget.teamId).contains(m.personId)))Padding(padding:const EdgeInsets.only(bottom:8),
         child:CyCard(child:Row(children:[
           PersonAvatar(s.person(a.personId)),const SizedBox(width:11),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -554,7 +694,7 @@ class _GroupRoomState extends State<GroupRoom>{
             Text('Assigned '+a.assignedOn,style:const TextStyle(
               color:cyMuted,fontSize:10))
           ])),
-          StatusPill(a.role.toUpperCase()),
+          StatusPill(s.roomRole(g,widget.teamId,a.personId).toUpperCase()),
         ]))),
       const SizedBox(height:11),
       const InfoBanner('An admin manages group assignments. Supervisors publish attendance; '
@@ -565,8 +705,8 @@ class _GroupRoomState extends State<GroupRoom>{
 }
 
 class AttendanceEditor extends StatefulWidget{
-  const AttendanceEditor({super.key,required this.store,required this.groupId});
-  final AppStore store;final String groupId;
+  const AttendanceEditor({super.key,required this.store,required this.groupId,this.teamId});
+  final AppStore store;final String groupId;final String? teamId;
   @override State<AttendanceEditor> createState()=>_AttendanceEditorState();
 }
 class _AttendanceEditorState extends State<AttendanceEditor>{
@@ -577,7 +717,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   bool publishing=false;
   @override void initState(){
     super.initState();
-    status={for(final m in widget.store.group(widget.groupId).members)m.personId:true};
+    final g=widget.store.group(widget.groupId);
+    status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:true};
     hours={for(final id in status.keys)id:8.0};
   }
   Future<void> publish()async{
@@ -592,7 +733,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     try {
       evidence=await scan.persist();
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,permit:evidence);
+        hours:selectedHours,permit:evidence,teamId:widget.teamId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
@@ -612,13 +753,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   }
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
-    if(!widget.store.canPublish(g))return const Scaffold(body:Center(child:Text('Only admin and supervisor can publish notices')));
+    if(!widget.store.canPublishTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team supervisor or Admin may publish attendance')));
     final present=status.values.where((v)=>v).length,absent=status.length-present;
     return Scaffold(body:SafeArea(child:Column(children:[
-      const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL GROUP NOTICE'),
+      const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
         CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const StatusPill('OFFICIAL GROUP NOTICE'),
+          const StatusPill('OFFICIAL TEAM ATTENDANCE'),
           const SizedBox(height:13),
           const Text('Who attended today?',style:TextStyle(
             fontWeight:FontWeight.w900,fontSize:22,color:Colors.white)),
@@ -672,7 +813,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(widget.store.person(id).name,style:const TextStyle(
                   color:cyNavy,fontWeight:FontWeight.w900,fontSize:12)),
-                Text(g.roleOf(id).toUpperCase(),style:const TextStyle(
+                Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase(),style:const TextStyle(
                   color:cyMuted,fontSize:9,fontWeight:FontWeight.w900))
               ])),
               SegmentedButton<bool>(showSelectedIcon:false,
@@ -729,8 +870,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
 }
 
 class ComplaintEditor extends StatefulWidget{
-  const ComplaintEditor({super.key,required this.store,required this.groupId});
-  final AppStore store;final String groupId;
+  const ComplaintEditor({super.key,required this.store,required this.groupId,this.teamId});
+  final AppStore store;final String groupId;final String? teamId;
   @override State<ComplaintEditor> createState()=>_ComplaintEditorState();
 }
 class _ComplaintEditorState extends State<ComplaintEditor>{
@@ -738,7 +879,7 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
   @override void dispose(){description.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
-    if(!widget.store.canComplain(g))return const Scaffold(body:Center(child:Text('Only assigned engineers can submit complaints')));
+    if(!widget.store.canComplainTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team engineers can submit complaints')));
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Raise a complaint',subtitle:'ENGINEERING ISSUE REPORT'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,5,19,25),children:[
@@ -773,8 +914,8 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
             try{
               if(widget.store is ProductionAppStore){
                 await (widget.store as ProductionAppStore)
-                  .sendComplaintRemote(widget.groupId,description.text);
-              }else{widget.store.sendComplaint(widget.groupId,description.text);}
+                  .sendComplaintRemote(widget.groupId,description.text,teamId:widget.teamId);
+              }else{widget.store.sendComplaint(widget.groupId,description.text,teamId:widget.teamId);}
               if(context.mounted)Navigator.pop(context);
             }catch(e){if(context.mounted)toast(context,'Complaint not saved: $e');}
           },

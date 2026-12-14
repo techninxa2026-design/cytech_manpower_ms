@@ -37,11 +37,12 @@ class _MyAppState extends State<MyApp> {
       Get.delete<WorkforceController>(force: true);
     }
     controller = Get.put(WorkforceController(widget.store), permanent: true);
-    PushNotificationService.instance.setInboxTapHandler(() {
+    PushNotificationService.instance.setInboxTapHandler((notificationId) {
       if (!widget.store.signedIn) return;
       Get.to<void>(() => Scaffold(
         appBar: AppBar(title: const Text('Notifications')),
-        body: SafeArea(child: SystemNotificationsCenter(store: widget.store)),
+        body: SafeArea(child: SystemNotificationsCenter(
+          store: widget.store,initialNotificationId:notificationId)),
       ), routeName: '/push-notifications');
     });
   }

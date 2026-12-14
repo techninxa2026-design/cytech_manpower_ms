@@ -27,7 +27,8 @@ class PushNotificationService {
   bool _initialized = false;
   bool _notificationsAllowed = false;
   bool _pendingTap = false;
-  void Function()? _openInbox;
+  String? _pendingNotificationId;
+  void Function(String? notificationId)? _openInbox;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -45,7 +46,7 @@ class PushNotificationService {
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('ic_stat_cytech'),
         ),
-        onDidReceiveNotificationResponse: (_) => _handleTap(),
+        onDidReceiveNotificationResponse: (response) => _handleTap(response.payload),
       );
       final android = _local.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
@@ -58,7 +59,8 @@ class PushNotificationService {
         ),
       );
       final localLaunch = await _local.getNotificationAppLaunchDetails();
-      if (localLaunch?.didNotificationLaunchApp == true) _handleTap();
+      if (localLaunch?.didNotificationLaunchApp == true)
+        _handleTap(localLaunch?.notificationResponse?.payload);
     } catch (error) {
       // The server notification still opens the app even if foreground local
       // notification support is unavailable on this device.
@@ -67,7 +69,8 @@ class PushNotificationService {
     }
 
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
-    FirebaseMessaging.onMessageOpenedApp.listen((_) => _handleTap());
+    FirebaseMessaging.onMessageOpenedApp.listen((message) =>
+        _handleTap(message.data['notificationId']));
     FirebaseMessaging.instance.onRegistered.listen((fid) {
       _latestFid = fid;
       if (_api != null && _notificationsAllowed) {
@@ -82,14 +85,14 @@ class PushNotificationService {
     });
     try {
       final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-      if (initialMessage != null) _handleTap();
+      if (initialMessage != null) _handleTap(initialMessage.data['notificationId']);
     } catch (error) {
       // ignore: avoid_print
       print('Cytech launch notification could not be read: $error');
     }
   }
 
-  void setInboxTapHandler(void Function() handler) {
+  void setInboxTapHandler(void Function(String? notificationId) handler) {
     _openInbox = handler;
     _deliverPendingTap();
   }
@@ -201,16 +204,20 @@ class PushNotificationService {
     }
   }
 
-  void _handleTap() {
+  void _handleTap(String? notificationId) {
     _pendingTap = true;
+    if(notificationId!=null&&notificationId.trim().isNotEmpty)
+      _pendingNotificationId=notificationId;
     _deliverPendingTap();
   }
 
   void _deliverPendingTap() {
     final handler = _openInbox;
     if (!_pendingTap || _api == null || handler == null) return;
+    final notificationId=_pendingNotificationId;
     _pendingTap = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) => handler());
+    _pendingNotificationId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => handler(notificationId));
   }
 
   int _notificationId(String? value) {
