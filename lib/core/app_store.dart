@@ -268,11 +268,45 @@ class AppStore extends ChangeNotifier {
   List<String> get allTeamMemberIds=>teams.expand((t)=>t.memberIds).toSet().toList();
   List<CrewTeam> get visibleTeams=>isAdmin?teams:teams.where((t)=>t.memberIds.contains(currentUserId)).toList();
   List<WorkGroup> get visibleGroups=>isAdmin?groups:groups.where((g)=>g.members.any((m)=>m.personId==currentUserId)).toList();
-  List<GroupEvent> groupEvents(String id)=>events.where((e)=>e.groupId==id).toList()
+  List<GroupTeamAssignment> roomLinks(WorkGroup g)=>isAdmin?g.teamAssignments:
+    g.teamAssignments.where((l)=>teams.any((t)=>t.id==l.teamId&&
+      t.memberIds.contains(currentUserId))).toList();
+  List<String> roomMemberIds(WorkGroup g,String? teamId){
+    if(teamId==null)return g.teamAssignments.isEmpty?g.members.map((m)=>m.personId).toList():[];
+    if(!g.teamAssignments.any((link)=>link.teamId==teamId))return [];
+    final matching=teams.where((team)=>team.id==teamId);
+    if(matching.isEmpty)return [];
+    return matching.first.memberIds.where((id)=>people.any((person)=>
+        person.id==id&&person.isActive&&!person.isDeleted&&!person.isAdmin)).toSet().toList();
+  }
+  String roomRole(WorkGroup g,String? teamId,String userId){
+    if(teamId==null)return g.teamAssignments.isEmpty?(isAdmin?'admin':g.roleOf(userId)):'';
+    final link=g.teamAssignments.where((x)=>x.teamId==teamId).firstOrNull;
+    if(link==null)return '';
+    if(isAdmin&&userId==currentUserId)return 'admin';
+    if(!roomMemberIds(g,teamId).contains(userId))return '';
+    if(link.role!='auto')return link.role;
+    final requested=person(userId).requestedRole;
+    return ['member','supervisor','engineer'].contains(requested)?requested:'member';
+  }
+  bool canEnterTeam(WorkGroup g,String? teamId)=>isAdmin?
+    (teamId==null?g.teamAssignments.isEmpty:g.teamAssignments.any((l)=>l.teamId==teamId)):
+    roomRole(g,teamId,currentUserId).isNotEmpty;
+  bool canPublishTeam(WorkGroup g,String? teamId)=>
+    ['admin','supervisor'].contains(roomRole(g,teamId,currentUserId));
+  bool canComplainTeam(WorkGroup g,String? teamId)=>
+    roomRole(g,teamId,currentUserId)=='engineer'&&!isAdmin;
+  List<GroupEvent> groupEvents(String id,{String? teamId})=>events.where((e)=>
+    e.groupId==id&&e.teamId==teamId).toList()
     ..sort((a,b)=>a.timestamp.compareTo(b.timestamp));
-  List<AttendanceReport> reportsFor(String id)=>attendance.where((a)=>a.groupId==id).toList()
+  List<AttendanceReport> reportsFor(String id,{String? teamId})=>attendance.where((a)=>
+    a.groupId==id&&a.teamId==teamId).toList()
     ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
-  List<GroupComplaint> complaintsFor(String id)=>complaints.where((c)=>c.groupId==id).toList()
+  List<GroupComplaint> complaintsFor(String id,{String? teamId})=>complaints.where((c)=>
+    c.groupId==id&&c.teamId==teamId).toList()
+    ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
+  List<TeamNotice> teamNoticesFor(String groupId,String teamId)=>teamNotices
+    .where((n)=>n.groupId==groupId&&n.teamId==teamId).toList()
     ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
   bool canSee(WorkGroup g)=>isAdmin||g.members.any((m)=>m.personId==currentUserId);
   bool canPublish(WorkGroup g)=>isAdmin||g.roleOf(currentUserId)=='supervisor';
@@ -284,13 +318,17 @@ class AppStore extends ChangeNotifier {
   }
   bool isCurrentAttendance(AttendanceReport report)=>
     report.isSuperseded!=null ? !report.isSuperseded! : !attendance.any((a)=>
-    a.groupId==report.groupId&&a.date==report.date&&
+    a.groupId==report.groupId&&a.teamId==report.teamId&&a.date==report.date&&
     (a.createdAt.compareTo(report.createdAt)>0||
       (a.createdAt==report.createdAt&&a.id.compareTo(report.id)>0)));
   List<String> assignedEngineers(AttendanceReport report){
     for(final g in groups){
-      if(g.id==report.groupId)return g.members.where((m)=>m.role=='engineer')
-        .map((m)=>m.personId).toSet().toList();
+      if(g.id==report.groupId){
+        if(report.teamId!=null)return roomMemberIds(g,report.teamId)
+            .where((id)=>roomRole(g,report.teamId,id)=='engineer').toList();
+        return g.teamAssignments.isEmpty?g.members.where((m)=>m.role=='engineer')
+            .map((m)=>m.personId).toSet().toList():[];
+      }
     }
     return [];
   }
@@ -555,19 +593,32 @@ class AppStore extends ChangeNotifier {
       }));
     changed();
   }
-  void postMessage(String groupId,String text){
-    if(text.trim().isEmpty||!canSee(group(groupId)))return;
-    events.add(GroupEvent(id:newId(),groupId:groupId,kind:'chat',authorId:currentUserId,
+  void postMessage(String groupId,String text,{String? teamId}){
+    if(text.trim().isEmpty||!canEnterTeam(group(groupId),teamId))return;
+    events.add(GroupEvent(id:newId(),groupId:groupId,teamId:teamId,kind:'chat',authorId:currentUserId,
       text:text.trim(),timestamp:DateTime.now().toIso8601String()));changed();
   }
+  void publishTeamNotice(String groupId,String teamId,String title,String message){
+    final g=group(groupId);
+    if(!canPublishTeam(g,teamId))throw StateError('Team supervisor or Admin required.');
+    if(title.trim().length<3||message.trim().isEmpty)throw ArgumentError('Notice title and message required.');
+    final now=DateTime.now().toIso8601String(),id=newId();
+    teamNotices.insert(0,TeamNotice(id:id,groupId:groupId,teamId:teamId,
+      authorId:currentUserId,authorName:me.name,title:title.trim(),
+      text:message.trim(),createdAt:now));
+    events.add(GroupEvent(id:'event-$id',groupId:groupId,teamId:teamId,
+      kind:'notice',authorId:currentUserId,text:title.trim(),
+      timestamp:now,referenceId:id));
+    changed();
+  }
   Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-    {Map<String,double>? hours,PermitEvidence? permit}) async {
+    {Map<String,double>? hours,PermitEvidence? permit,String? teamId}) async {
     if(!signedIn)throw StateError('Sign in first');
     final g=group(groupId);
-    if(!canPublish(g))throw StateError('Only assigned supervisors and admins can publish');
+    if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can publish');
     if(status.isEmpty)throw ArgumentError('Select attendance members');
     if(permit==null||!permit.isValid)throw StateError('A verified Work Permit scan is required');
-    if(status.keys.any((id)=>!g.members.any((m)=>m.personId==id))){
+    if(status.keys.any((id)=>!roomMemberIds(g,teamId).contains(id))){
       throw StateError('Attendance contains an unassigned worker');
     }
     final cleanHours=<String,double>{};
@@ -578,11 +629,11 @@ class AppStore extends ChangeNotifier {
       cleanHours[item.key]=h;
     }
     final now=DateTime.now().toIso8601String(),id=newId();
-    final report=AttendanceReport(id:id,groupId:groupId,date:dayKey(date),
+    final report=AttendanceReport(id:id,groupId:groupId,teamId:teamId,date:dayKey(date),
       authorId:currentUserId,createdAt:now,present:Map.of(status),
       hours:cleanHours,rateSnapshot:{for(final personId in status.keys)personId:person(personId).hourlyRate},
       otMultiplier:overtimeMultiplier,permit:permit,groupName:g.name);
-    final event=GroupEvent(id:'event-'+id,groupId:groupId,kind:'attendance',
+    final event=GroupEvent(id:'event-'+id,groupId:groupId,teamId:teamId,kind:'attendance',
       authorId:currentUserId,text:'Official attendance report',timestamp:now,referenceId:id);
     attendance.insert(0,report);events.add(event);
     try {
@@ -595,12 +646,12 @@ class AppStore extends ChangeNotifier {
     }
     notifyListeners();
   }
-  void sendComplaint(String groupId,String text){
-    final g=group(groupId);if(!canComplain(g)||text.trim().isEmpty)return;
+  void sendComplaint(String groupId,String text,{String? teamId}){
+    final g=group(groupId);if(!canComplainTeam(g,teamId)||text.trim().isEmpty)return;
     final now=DateTime.now().toIso8601String(),id=newId();
-    complaints.insert(0,GroupComplaint(id:id,groupId:groupId,authorId:currentUserId,
+    complaints.insert(0,GroupComplaint(id:id,groupId:groupId,teamId:teamId,authorId:currentUserId,
       text:text.trim(),status:'Open',createdAt:now));
-    events.add(GroupEvent(id:'event-'+id,groupId:groupId,kind:'complaint',
+    events.add(GroupEvent(id:'event-'+id,groupId:groupId,teamId:teamId,kind:'complaint',
       authorId:currentUserId,text:text.trim(),timestamp:now,referenceId:id));changed();
   }
 
@@ -642,11 +693,11 @@ class AppStore extends ChangeNotifier {
     changed();
   }
 
-  void setComplaintStatus(String groupId,String id,String status){
-    if(!canReview(group(groupId)))return;
-    final i=complaints.indexWhere((c)=>c.id==id&&c.groupId==groupId);
+  void setComplaintStatus(String groupId,String id,String status,{String? teamId}){
+    if(!canPublishTeam(group(groupId),teamId))return;
+    final i=complaints.indexWhere((c)=>c.id==id&&c.groupId==groupId&&c.teamId==teamId);
     if(i<0)return;final c=complaints[i];
-    complaints[i]=GroupComplaint(id:c.id,groupId:c.groupId,authorId:c.authorId,
+    complaints[i]=GroupComplaint(id:c.id,groupId:c.groupId,teamId:c.teamId,authorId:c.authorId,
       text:c.text,status:status,createdAt:c.createdAt);changed();
   }
 }
