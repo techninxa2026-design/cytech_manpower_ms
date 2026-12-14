@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'work_events_view.dart';
 import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
@@ -18,10 +20,26 @@ class GroupRoom extends StatefulWidget{
   @override State<GroupRoom> createState()=>_GroupRoomState();
 }
 class _GroupRoomState extends State<GroupRoom>{
-  late int tab;String issueFilter='All';
+  String issueFilter='All';
+  late final RxInt roomTab=widget.initialTab.obs;
+  late final String _workEventsTag=UniqueKey().toString();
+  TeamWorkEventsController? _workEvents;
+  int get tab=>roomTab.value;
+  void switchTab(int index)=>roomTab.value=index;
   final message=TextEditingController(),scroll=ScrollController();
-  @override void initState(){super.initState();tab=widget.initialTab;}
-  @override void dispose(){message.dispose();scroll.dispose();super.dispose();}
+  @override void initState(){
+    super.initState();
+    if(widget.teamId!=null){
+      _workEvents=Get.put(TeamWorkEventsController(
+        widget.store,widget.groupId,widget.teamId!),tag:_workEventsTag);
+    }
+  }
+  @override void dispose(){
+    if(_workEvents!=null&&Get.isRegistered<TeamWorkEventsController>(tag:_workEventsTag)){
+      Get.delete<TeamWorkEventsController>(tag:_workEventsTag,force:true);
+    }
+    roomTab.close();message.dispose();scroll.dispose();super.dispose();
+  }
   Future<void> send()async{
     if(message.text.trim().isEmpty)return;
     final text=message.text;
@@ -69,26 +87,11 @@ class _GroupRoomState extends State<GroupRoom>{
             color:Colors.white,onSelected:(v)async{
               if(v=='assign')navigate(AssignmentEditor(store:s,groupId:g.id));
               if(v=='edit')navigate(GroupEditor(store:s,groupId:g.id));
-              if(v=='delete'){
-                final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-                  title:const Text('Delete this group?'),
-                  content:const Text('Its chat, complaints and assignments will be removed. Historical attendance and Work Permit records are retained for Admin.'),
-                  actions:[
-                    TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('CANCEL')),
-                    FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('DELETE')),
-                  ]));
-                if(yes==true&&context.mounted){
-                  if(s is ProductionAppStore){
-                    try{await s.archiveGroupRemote(g.id);}
-                    catch(e){if(context.mounted)toast(context,'Could not archive group: $e');return;}
-                  }else{s.deleteGroup(g.id);}
-                  if(context.mounted)Navigator.pop(context);
-                }
-              }
+              if(v=='delete')await _deleteGroup(g);
             },itemBuilder:(_)=>[
               const PopupMenuItem(value:'assign',child:Text('Manage Teams')),
               const PopupMenuItem(value:'edit',child:Text('Edit group')),
-              const PopupMenuItem(value:'delete',child:Text('Delete group')),
+              const PopupMenuItem(value:'delete',child:Text('Delete permanently')),
             ])
           else const Icon(Icons.lock_outline_rounded,color:Colors.white54,size:19),
         ])),
@@ -107,23 +110,27 @@ class _GroupRoomState extends State<GroupRoom>{
               child:const Icon(Icons.report_problem_rounded,color:cyOrange,size:24)),
         ])),
       ])),
-      Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,8),
+      Obx(()=>Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(12,8,12,8),
         child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           _tabButton(0,'Chat',Icons.chat_bubble_outline_rounded),
           _tabButton(1,'Attendance',Icons.fact_check_outlined,badge:notices.length),
           if(widget.teamId!=null)_tabButton(4,'Notices',Icons.campaign_outlined,
             badge:s.teamNoticesFor(g.id,widget.teamId!).length),
+          if(_workEvents!=null)_tabButton(5,'Work Events',Icons.event_note_rounded,
+            badge:_workEvents!.records.where((e)=>!e.completed).length),
           _tabButton(2,'Issues',Icons.report_gmailerrorred_outlined,badge:issues.length),
           _tabButton(3,'People',Icons.people_outline_rounded),
-        ]))),
-      Expanded(child:switch(tab){
+        ])))),
+      Expanded(child:Obx(()=>switch(tab){
         1=>_notices(notices,g),
         2=>_issues(issues,g),
         3=>_people(g),
         4=>_teamNotices(g),
+        5=>_workEvents==null?const SizedBox.shrink():
+            TeamWorkEventsPanel(controller:_workEvents!),
         _=>_chat(g),
-      }),
-      if(tab==0)_composer(),
+      })),
+      Obx(()=>tab==0?_composer():const SizedBox.shrink()),
     ])));
   });
   Widget _teamDirectory(WorkGroup g){
@@ -167,7 +174,7 @@ class _GroupRoomState extends State<GroupRoom>{
                 const Icon(Icons.arrow_forward_ios_rounded,color:cyOrange,size:18),
               ]),
               const SizedBox(height:10),
-              const Text('CHAT   ·   NOTICES   ·   ATTENDANCE   ·   ISSUES',
+              const Text('CHAT · NOTICES · ATTENDANCE · ISSUES · WORK EVENTS',
                 style:TextStyle(fontSize:9,color:cyMuted,letterSpacing:.5,
                   fontWeight:FontWeight.w800)),
             ]))),
@@ -258,7 +265,7 @@ class _GroupRoomState extends State<GroupRoom>{
 
   Widget _tabButton(int index,String label,IconData icon,{int badge=0}){
     final active=tab==index;
-    return SizedBox(width:84,child:InkWell(onTap:()=>setState(()=>tab=index),
+    return SizedBox(width:94,child:InkWell(onTap:()=>switchTab(index),
       borderRadius:BorderRadius.circular(11),
       child:Container(padding:const EdgeInsets.symmetric(vertical:10),
         decoration:BoxDecoration(color:active?cyOrangeSoft:Colors.transparent,
@@ -290,7 +297,7 @@ class _GroupRoomState extends State<GroupRoom>{
               fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1)),
           ]),
           const SizedBox(height:10),
-          if(notices.isNotEmpty)InkWell(onTap:()=>setState(()=>tab=1),
+          if(notices.isNotEmpty)InkWell(onTap:()=>switchTab(1),
             child:Row(children:[
               const Icon(Icons.fact_check_rounded,size:18,color:cyOrange),
               const SizedBox(width:8),
@@ -299,7 +306,7 @@ class _GroupRoomState extends State<GroupRoom>{
               const Icon(Icons.chevron_right_rounded,color:cyOrange,size:17),
             ])),
           if(notices.isNotEmpty&&issues.isNotEmpty)const Divider(height:18),
-          if(issues.isNotEmpty)InkWell(onTap:()=>setState(()=>tab=2),
+          if(issues.isNotEmpty)InkWell(onTap:()=>switchTab(2),
             child:Row(children:[
               const Icon(Icons.report_problem_rounded,size:18,color:cyPurple),
               const SizedBox(width:8),
