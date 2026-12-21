@@ -105,13 +105,16 @@ class AttendanceReport {
   AttendanceReport({required this.id,required this.groupId,required this.date,
     required this.authorId,required this.createdAt,required this.present,
     this.hours=const {},this.rateSnapshot=const {},this.otMultiplier=1.0,
-    this.permit,this.groupName='',this.approvals=const {},this.isSuperseded,this.teamId});
+    this.permit,this.groupName='',this.approvals=const {},this.isSuperseded,this.teamId,
+    this.teamName='',this.publisherName='',this.memberNames=const {},this.assignedEngineerIds,this.workEventId});
   final Map<String,EngineerApproval> approvals;
   // Nullable for local fixture; server-backed records use SQL supersession.
   final bool? isSuperseded;
   final PermitEvidence? permit;
-  final String groupName;
-  final String? teamId;
+  final String groupName,teamName,publisherName;
+  final Map<String,String> memberNames;
+  final List<String>? assignedEngineerIds;
+  final String? teamId,workEventId;
   final String id,groupId,date,authorId,createdAt;
   final Map<String,bool> present;
   final Map<String,double> hours;
@@ -130,6 +133,9 @@ class AttendanceReport {
     rateSnapshot:(m['rateSnapshot'] as Map? ?? {}).map((k,v)=>MapEntry(k.toString(),(v as num?)?.toDouble())),
     otMultiplier:(m['otMultiplier'] as num?)?.toDouble()??1.0,
     groupName:(m['groupName'] as String?)??'',
+    workEventId:m['workEventId']?.toString(),teamName:(m['teamName'] as String?)??'',publisherName:(m['publisherName'] as String?)??'',
+    memberNames:Map<String,String>.from(m['memberNames'] as Map? ?? {}),
+    assignedEngineerIds:(m['assignedEngineerIds'] as List?)?.map((v)=>v.toString()).toList(),
     isSuperseded:m.containsKey('isSuperseded')?m['isSuperseded']==true:null,
     permit:m['permit']==null?null:PermitEvidence.fromJson(Map<String,dynamic>.from(m['permit'] as Map)),
     approvals:(m['approvals'] as Map? ?? {}).map((k,v)=>MapEntry(k.toString(),
@@ -137,7 +143,8 @@ class AttendanceReport {
   Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,'date':date,
     'authorId':authorId,'createdAt':createdAt,'present':present,
     'hours':hours,'rateSnapshot':rateSnapshot,'otMultiplier':otMultiplier,
-    'permit':permit?.toJson(),'groupName':groupName,
+    'permit':permit?.toJson(),'workEventId':workEventId,'groupName':groupName,'teamName':teamName,'publisherName':publisherName,
+    'memberNames':memberNames,if(assignedEngineerIds!=null)'assignedEngineerIds':assignedEngineerIds,
     if(isSuperseded!=null)'isSuperseded':isSuperseded,
     'approvals':approvals.map((k,v)=>MapEntry(k,v.toJson()))};
   int get presentCount=>present.values.where((v)=>v).length;
@@ -145,16 +152,16 @@ class AttendanceReport {
 }
 class GroupComplaint {
   GroupComplaint({required this.id,required this.groupId,required this.authorId,
-    required this.text,required this.status,required this.createdAt,this.teamId});
-  final String id,groupId,authorId,text,status,createdAt;
+    required this.text,required this.status,required this.createdAt,this.teamId,this.teamName="",this.authorName=""});
+  final String id,groupId,authorId,text,status,createdAt,teamName,authorName;
   final String? teamId;
   factory GroupComplaint.fromJson(Map<String,dynamic> m)=>GroupComplaint(
     id:m['id'] as String,groupId:m['groupId'] as String,authorId:m['authorId'] as String,
-    teamId:m['teamId']?.toString(),
+    teamId:m['teamId']?.toString(),teamName:(m['teamName']??'').toString(),authorName:(m['authorName']??'').toString(),
     text:m['text'] as String,status:(m['status'] ?? 'Open') as String,
     createdAt:m['createdAt'] as String);
   Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,'authorId':authorId,
-    'text':text,'status':status,'createdAt':createdAt};
+    'text':text,'status':status,'createdAt':createdAt,'authorName':authorName,'teamName':teamName};
 }
 
 class WorkNotice {
@@ -197,14 +204,16 @@ class WorkEvent {
     required this.title,required this.description,required this.startDate,
     required this.createdAt,required this.createdByName,
     required this.memberIds,this.endDate,this.endedAt,
-    this.documentName,this.hasDocument=false});
+    this.documentName,this.hasDocument=false,this.requiredWorkerCount,this.completedWorkerCount=0});
   final String id,groupId,teamId,title,description,startDate,createdAt,createdByName;
   final String? endDate,endedAt,documentName;
   final bool hasDocument;
+  final int? requiredWorkerCount;
+  final int completedWorkerCount;
   final List<String> memberIds;
   bool get completed=>endedAt!=null&&endedAt!.isNotEmpty;
   bool get canEnd {
-    if(completed)return false;
+    if(completed||requiredWorkerCount!=null)return false;
     final today=DateTime.now();
     final day=DateTime(today.year,today.month,today.day);
     final date=DateTime.tryParse(endDate??startDate);
@@ -218,12 +227,14 @@ class WorkEvent {
     endedAt:j['endedAt']?.toString(),createdAt:(j['createdAt']??'').toString(),
     createdByName:(j['createdByName']??'').toString(),
     memberIds:List<String>.from(j['memberIds'] as List? ?? const []),
-    documentName:j['documentName']?.toString(),hasDocument:j['hasDocument']==true);
+    documentName:j['documentName']?.toString(),hasDocument:j['hasDocument']==true,
+    requiredWorkerCount:(j['requiredWorkerCount'] as num?)?.toInt(),completedWorkerCount:(j['completedWorkerCount'] as num?)?.toInt()??0);
   Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,
     'title':title,'description':description,'startDate':startDate,
     'endDate':endDate,'endedAt':endedAt,'createdAt':createdAt,
     'createdByName':createdByName,'memberIds':memberIds,
-    'documentName':documentName,'hasDocument':hasDocument};
+    'documentName':documentName,'hasDocument':hasDocument,'requiredWorkerCount':requiredWorkerCount,
+    'completedWorkerCount':completedWorkerCount};
 }
 
 class SystemNotification {
@@ -361,28 +372,27 @@ class AppStore extends ChangeNotifier {
     a.groupId==report.groupId&&a.teamId==report.teamId&&a.date==report.date&&
     (a.createdAt.compareTo(report.createdAt)>0||
       (a.createdAt==report.createdAt&&a.id.compareTo(report.id)>0)));
+  bool canReviewGroup(String groupId)=>signedIn&&!isAdmin&&groups.any((g)=>g.id==groupId&&g.roleOf(currentUserId)=='engineer');
+  List<GroupComplaint> get engineerIssues=>complaints.where((c)=>canReviewGroup(c.groupId)).toList()
+    ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
   List<String> assignedEngineers(AttendanceReport report){
+    if(report.assignedEngineerIds!=null)return report.assignedEngineerIds!;
     for(final g in groups){
-      if(g.id==report.groupId){
-        if(report.teamId!=null)return roomMemberIds(g,report.teamId)
-            .where((id)=>roomRole(g,report.teamId,id)=='engineer').toList();
-        return g.teamAssignments.isEmpty?g.members.where((m)=>m.role=='engineer')
-            .map((m)=>m.personId).toSet().toList():[];
-      }
+      if(g.id==report.groupId)return g.members.where((m)=>m.role=='engineer')
+        .map((m)=>m.personId).toSet().toList();
     }
     return [];
   }
   bool canInspectAttendance(AttendanceReport report)=>signedIn&&
-    (isAdmin||assignedEngineers(report).contains(currentUserId));
-  bool canApproveAttendance(AttendanceReport report)=>hasEngineerRole&&
-    assignedEngineers(report).contains(currentUserId)&&isCurrentAttendance(report)&&
+    (isAdmin||canReviewGroup(report.groupId));
+  bool canApproveAttendance(AttendanceReport report)=>canReviewGroup(report.groupId)&&isCurrentAttendance(report)&&
     !report.approvals.containsKey(currentUserId)&&report.authorId!=currentUserId;
   List<AttendanceReport> get engineerPendingAttendance=>hasEngineerRole?
     (attendance.where(canApproveAttendance).toList()
       ..sort((a,b)=>b.date.compareTo(a.date)==0?
         b.createdAt.compareTo(a.createdAt):b.date.compareTo(a.date))):[];
   List<AttendanceReport> get engineerApprovedAttendance=>hasEngineerRole?
-    (attendance.where((a)=>assignedEngineers(a).contains(currentUserId)&&
+    (attendance.where((a)=>canReviewGroup(a.groupId)&&
       a.approvals.containsKey(currentUserId)).toList()
       ..sort((a,b)=>b.approvals[currentUserId]!.approvedAt.compareTo(
         a.approvals[currentUserId]!.approvedAt))):[];
@@ -402,6 +412,8 @@ class AppStore extends ChangeNotifier {
         engineer.id:approval.toJson()}});
     final index=attendance.indexOf(report);
     attendance[index]=updated;
+    final previousEvents=List<WorkEvent>.of(workEvents);
+    _refreshPoProgress();
     try{
       final prefs=_prefs;
       if(prefs==null||!await prefs.setString(storageKey,jsonEncode(_toJson()))){
@@ -410,6 +422,7 @@ class AppStore extends ChangeNotifier {
     }catch(_){
       final current=attendance.indexWhere((a)=>a.id==reportId);
       if(current>=0&&identical(attendance[current],updated))attendance[current]=report;
+      workEvents..clear()..addAll(previousEvents);
       rethrow;
     }finally{_approvalSaving=false;}
     notifyListeners();
@@ -638,17 +651,19 @@ class AppStore extends ChangeNotifier {
       text:text.trim(),timestamp:DateTime.now().toIso8601String()));changed();
   }
   WorkEvent createWorkEvent({required String groupId,required String teamId,
-    required String title,required String description,
+    required String title,String description="",
     required DateTime startDate,DateTime? endDate,
-    required List<String> memberIds,String? documentName}){
+    required List<String> memberIds,String? documentName,int? requiredWorkerCount}){
     final g=group(groupId);
-    if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can create events.');
+    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can create Work Events.');
     final ids=memberIds.toSet().toList();
     if(title.trim().length<3||ids.isEmpty||ids.any((id)=>
       !roomMemberIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)throw ArgumentError('End date must follow the start date.');
-    final e=WorkEvent(id:newId(),groupId:groupId,teamId:teamId,
-      title:title.trim(),description:description.trim(),
+    final target=requiredWorkerCount??ids.length;
+    if(target<1||target>ids.length)throw ArgumentError("PO manpower must not exceed assigned workers.");
+    final e=WorkEvent(requiredWorkerCount:target,id:newId(),groupId:groupId,teamId:teamId,
+      title:title.trim(),description:"",
       startDate:dayKey(startDate),endDate:endDate==null?null:dayKey(endDate),
       memberIds:ids,createdAt:DateTime.now().toIso8601String(),
       createdByName:me.name,documentName:documentName,
@@ -659,12 +674,26 @@ class AppStore extends ChangeNotifier {
       timestamp:DateTime.now().toIso8601String(),referenceId:e.id));
     changed();return e;
   }
+  void _refreshPoProgress(){
+    for(var i=0;i<workEvents.length;i++){
+      final e=workEvents[i],target=e.requiredWorkerCount;
+      if(target==null||e.completed)continue;
+      final done=<String>{};
+      for(final a in attendance.where((a)=>a.workEventId==e.id&&a.groupId==e.groupId&&
+        a.teamId==e.teamId&&isCurrentAttendance(a)&&a.approvals.isNotEmpty&&a.date.compareTo(e.startDate)>=0&&
+        a.date.compareTo(dayKey(DateTime.now()))<=0)){
+        done.addAll(e.memberIds.where((id)=>a.present[id]==true&&a.hoursFor(id)>0));
+      }
+      workEvents[i]=WorkEvent.fromJson({...e.toJson(),'completedWorkerCount':done.length,
+        if(done.length>=target)'endedAt':DateTime.now().toUtc().toIso8601String()});
+    }
+  }
   void endWorkEvent(String groupId,String teamId,String id){
     if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Supervisor or Admin can end events.');
     final i=workEvents.indexWhere((e)=>e.id==id&&e.groupId==groupId&&e.teamId==teamId);
     if(i<0)throw StateError('Work event not found.');
     final e=workEvents[i];
-    if(!e.canEnd)throw StateError('The event cannot be ended before its planned ending date.');
+    if(!e.canEnd)throw StateError('PO events close automatically; legacy events cannot end before their planned date.');
     workEvents[i]=WorkEvent.fromJson({...e.toJson(),
       'endedAt':DateTime.now().toUtc().toIso8601String()});
     changed();
@@ -706,7 +735,7 @@ class AppStore extends ChangeNotifier {
     changed();
   }
   Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-    {Map<String,double>? hours,PermitEvidence? permit,String? teamId}) async {
+    {Map<String,double>? hours,Map<String,double>? overtimeHours,PermitEvidence? permit,String? teamId,String? workEventId}) async {
     if(!signedIn)throw StateError('Sign in first');
     final g=group(groupId);
     if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can publish');
@@ -717,26 +746,37 @@ class AppStore extends ChangeNotifier {
     }
     final cleanHours=<String,double>{};
     for(final item in status.entries){
-      final raw=hours?[item.key]??8.0;
+      final regular=hours?[item.key]??(overtimeHours==null?8.0:0.0);
+      final extra=overtimeHours?[item.key]??0.0;
+      final raw=regular+extra;
+      if(overtimeHours!=null&&(!regular.isFinite||!extra.isFinite||regular<0||regular>8||extra<0||extra>16||
+          (regular*2)%1!=0||(extra*2)%1!=0||(extra>0&&regular!=8)||(!item.value&&raw!=0))){
+        throw ArgumentError('Enter valid regular and overtime hours separately.');
+      }
       if(!raw.isFinite||raw<0||raw>24)throw ArgumentError('Hours must be between 0 and 24');
       final h=item.value?raw:0.0;
       cleanHours[item.key]=h;
     }
+    if(workEventId!=null&&!workEvents.any((e)=>e.id==workEventId&&e.groupId==groupId&&e.teamId==teamId&&
+      !e.completed&&e.requiredWorkerCount!=null&&e.startDate.compareTo(dayKey(date))<=0&&dayKey(date).compareTo(dayKey(DateTime.now()))<=0))
+      throw ArgumentError('Choose an active Work Event on the attendance date.');
     final now=DateTime.now().toIso8601String(),id=newId();
-    final report=AttendanceReport(id:id,groupId:groupId,teamId:teamId,date:dayKey(date),
+    final report=AttendanceReport(id:id,groupId:groupId,teamId:teamId,workEventId:workEventId,date:dayKey(date),
       authorId:currentUserId,createdAt:now,present:Map.of(status),
       hours:cleanHours,rateSnapshot:{for(final personId in status.keys)personId:person(personId).hourlyRate},
       otMultiplier:overtimeMultiplier,permit:permit,groupName:g.name);
     final event=GroupEvent(id:'event-'+id,groupId:groupId,teamId:teamId,kind:'attendance',
       authorId:currentUserId,text:'Official attendance report',timestamp:now,referenceId:id);
     attendance.insert(0,report);events.add(event);
+    final previousEvents=List<WorkEvent>.of(workEvents);
+    _refreshPoProgress();
     try {
       final prefs=_prefs;
       if(prefs==null||!await prefs.setString(storageKey,jsonEncode(_toJson()))) {
         throw StateError('Could not save attendance on this device');
       }
     } catch (_) {
-      attendance.remove(report);events.remove(event);rethrow;
+      attendance.remove(report);events.remove(event);workEvents..clear()..addAll(previousEvents);rethrow;
     }
     notifyListeners();
   }
@@ -795,3 +835,4 @@ class AppStore extends ChangeNotifier {
       text:c.text,status:status,createdAt:c.createdAt);changed();
   }
 }
+
