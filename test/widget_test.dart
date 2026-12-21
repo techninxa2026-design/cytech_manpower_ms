@@ -41,29 +41,33 @@ void main(){
     try{
       store.saveGroupTeams('group-1',[
         GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
-        GroupTeamAssignment(teamId:'team-2',role:'auto',assignedOn:'2026-12-14')
+        GroupTeamAssignment(teamId:'team-2',role:'engineer',assignedOn:'2026-12-14')
       ]);
       final event=store.createWorkEvent(groupId:'group-1',teamId:'team-1',
         title:'QA Equipment Installation',description:'Wiring and verification',
-        startDate:DateTime.now(),memberIds:['ayesha','fahim']);
+        startDate:DateTime.now().subtract(const Duration(days:2)),memberIds:['ayesha','fahim']);
       expect(store.workEventsFor('group-1','team-1').single.id,event.id);
       expect(store.workEventsFor('group-1','team-2'),isEmpty);
       expect(event.endDate,isNull);
       expect(event.requiredWorkerCount,2);
       expect(event.description,isEmpty);
       expect(()=>store.endWorkEvent('group-1','team-1',event.id),throwsStateError);
-      await store.postAttendance('group-1',DateTime.now(),{'ayesha':true,'fahim':true},
-        teamId:'team-1',workEventId:event.id,permit:evidence,
-        hours:{'ayesha':8,'fahim':8},overtimeHours:{'ayesha':0,'fahim':1});
-      final report=store.attendance.firstWhere((a)=>a.workEventId==event.id);
-      expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
-      store.demoAs('ayesha');
-      // Use whichever assigned fixture account has the engineer role.
-      if(!store.canApproveAttendance(report))store.demoAs('fahim');
-      expect(store.canApproveAttendance(report),isTrue);
-      await store.approveAttendance(report.id);
-      expect(store.workEventsFor('group-1','team-1').single.completed,isTrue);
-      expect(store.workEventsFor('group-1','team-1').single.completedWorkerCount,2);
+      for(var day=2;day>=0;day--){
+        store.demoAs('admin');
+        await store.postAttendance('group-1',DateTime.now().subtract(Duration(days:day)),
+          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',workEventId:event.id,
+          permit:evidence,hours:{'ayesha':day>0?8:0,'fahim':day==0?8:0},
+          overtimeHours:{'ayesha':0,'fahim':day==0?1:0});
+        final report=store.attendance.firstWhere((a)=>a.workEventId==event.id);
+        expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
+        store.demoAs('sadia'); // Engineer assigned to the other team in this group.
+        expect(store.canApproveAttendance(report),isTrue);
+        expect(()=>store.createWorkEvent(groupId:'group-1',teamId:'team-2',
+          title:'Forbidden event',startDate:DateTime.now(),memberIds:['sadia']),throwsStateError);
+        await store.approveAttendance(report.id);
+        expect(store.workEventsFor('group-1','team-1').single.completedWorkerCount,day==0?2:1);
+        expect(store.workEventsFor('group-1','team-1').single.completed,day==0);
+      }
       store.demoAs('admin');
       store.deleteTeamActivity('group-1','team-1','workevent',event.id);
       expect(store.workEventsFor('group-1','team-1'),isEmpty);
