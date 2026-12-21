@@ -803,7 +803,9 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   late final Map<String,double> hours;
   late final Map<String,double> overtime;
   PermitScan? permitScan;
-  String? workEventId;
+  String? workEventId,workedUnderCompany,reviewEngineerId;
+  AttendanceRoutingOptions? routing;
+  String? routingError;
   bool publishing=false;
   @override void initState(){
     super.initState();
@@ -811,10 +813,24 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:null};
     hours={for(final id in status.keys)id:0.0};
     overtime={for(final id in status.keys)id:0.0};
+    loadRouting();
+  }
+  Future<void> loadRouting()async{
+    setState(()=>routingError=null);
+    try{
+      final options=await widget.store.attendanceRouting(widget.groupId,widget.teamId);
+      if(!mounted)return;
+      setState((){
+        routing=options;
+        for(final id in options.permanentWorkerIds){
+          if(status.containsKey(id)){status[id]=true;hours[id]=8.0;}
+        }
+      });
+    }catch(e){if(mounted)setState(()=>routingError=e.toString());}
   }
   Future<void> publish()async{
     final scan=permitScan;
-    if(scan==null||publishing||status.isEmpty||status.values.any((v)=>v==null))return;
+    if(scan==null||publishing||status.isEmpty||status.values.any((v)=>v==null)||workedUnderCompany==null||reviewEngineerId==null)return;
     final selectedDate=date;
     final selectedStatus={for(final e in status.entries)e.key:e.value!};
     final selectedHours=Map<String,double>.of(hours);
@@ -825,7 +841,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     try {
       evidence=await scan.persist();
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workEventId:workEventId);
+        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workEventId:workEventId,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
@@ -845,6 +861,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
     if(!widget.store.canPublishTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team supervisor or Admin may publish attendance')));
+    if(routing==null)return Scaffold(body:SafeArea(child:Column(children:[
+      const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
+      Expanded(child:Center(child:routingError==null?const CircularProgressIndicator():Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('Unable to load attendance options: '+routingError!),TextButton(onPressed:loadRouting,child:const Text('Retry'))
+      ]))),
+    ])));
+    final options=routing!;
     final present=status.values.where((v)=>v==true).length,absent=status.values.where((v)=>v==false).length;
     final unselected=status.length-present-absent;
     return Scaffold(body:SafeArea(child:Column(children:[
@@ -868,13 +891,26 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
             label:Text(dayKey(date)+'  ·  CHANGE DATE')),
         ])),
         const SizedBox(height:13),
+        const SectionTitle('Worked under'),
+        DropdownButtonFormField<String>(key:const Key('worked_under_company'),isExpanded:true,
+          initialValue:workedUnderCompany,decoration:const InputDecoration(labelText:'Company *'),
+          items:options.companies.map((c)=>DropdownMenuItem(value:c,child:Text(c))).toList(),
+          onChanged:publishing?null:(v)=>setState(()=>workedUnderCompany=v)),
+        if(options.companies.isEmpty)const InfoBanner('Publish a Work Notice with a company for this team first.'),
+        const SizedBox(height:9),
+        DropdownButtonFormField<String>(key:const Key('review_engineer'),isExpanded:true,
+          initialValue:reviewEngineerId,decoration:const InputDecoration(labelText:'Engineer *'),
+          items:options.engineers.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
+          onChanged:publishing?null:(v)=>setState(()=>reviewEngineerId=v)),
+        if(options.engineers.isEmpty)const InfoBanner('Ask Admin to assign an engineer to the group.'),
+        const SizedBox(height:13),
         if(widget.teamId!=null)DropdownButtonFormField<String>(
           key:ValueKey('po-$workEventId'),
           isExpanded:true,initialValue:workEventId??'',
           decoration:const InputDecoration(labelText:'Work Event (PO)'),
           items:[const DropdownMenuItem(value:'',child:Text('No Work Event')),
             for(final event in widget.store.workEventsFor(widget.groupId,widget.teamId!)
-              .where((e)=>!e.completed&&e.requiredWorkerCount!=null&&e.startDate.compareTo(dayKey(date))<=0))
+              .where((e)=>e.canLinkAttendance&&e.startDate.compareTo(dayKey(date))<=0))
               DropdownMenuItem(value:event.id,child:Text(event.title,overflow:TextOverflow.ellipsis))],
           onChanged:publishing?null:(v)=>setState(()=>workEventId=v==''?null:v)),
         if(widget.teamId!=null)const SizedBox(height:9),
@@ -908,7 +944,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(widget.store.person(id).name,style:const TextStyle(
                   color:cyNavy,fontWeight:FontWeight.w900,fontSize:12)),
-                Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase(),style:const TextStyle(
+                Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase()+(options.permanentWorkerIds.contains(id)?' · PERMANENT':''),style:const TextStyle(
                   color:cyMuted,fontSize:9,fontWeight:FontWeight.w900))
               ])),
               SegmentedButton<bool>(showSelectedIcon:false,
@@ -970,13 +1006,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                 tint:Color(0xFFB63D3D),background:Color(0xFFFFECEB))),
           ]))),
         const SizedBox(height:12),
-        const InfoBanner('Select attendance manually. Enter regular hours (up to 8) and overtime (up to 16) separately. '
+        const InfoBanner('Permanent workers are initially present; choose attendance for everyone else. Enter regular hours (up to 8) and overtime (up to 16) separately. '
           'Publishing saves current worker wage rates and OT policy for historical payroll.',color:cyOrange),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
-          onPressed:status.isEmpty||unselected>0||permitScan==null||publishing?null:publish,
+          onPressed:status.isEmpty||unselected>0||permitScan==null||publishing||workedUnderCompany==null||reviewEngineerId==null?null:publish,
           icon:const Icon(Icons.campaign_rounded),
           label:Text(publishing?'SAVING ATTENDANCE…':permitScan==null?'VERIFY WORK PERMIT FIRST':'PUBLISH OFFICIAL NOTICE')))),
     ])));
