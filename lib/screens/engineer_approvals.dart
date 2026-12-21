@@ -13,22 +13,23 @@ class EngineerApprovalsCenter extends StatefulWidget{
   @override State<EngineerApprovalsCenter> createState()=>_EngineerApprovalsCenterState();
 }
 class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
-  bool completed=false;
+  bool completed=false,showIssues=false;
   String search='';
   @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,builder:(context,_){
     final s=widget.store;
     if(!s.hasEngineerRole)return const Center(child:Text('Assigned engineers only'));
     final pending=s.engineerPendingAttendance,approved=s.engineerApprovedAttendance;
+    final issues=s.engineerIssues;
     final q=search.trim().toLowerCase();
     final visible=(completed?approved:pending).where((a)=>[
-      a.date,attendanceGroupName(s,a),a.permit?.code??'',s.person(a.authorId).name,
-      ...a.present.keys.map((id)=>s.person(id).name)
+      a.date,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
+      ...a.present.keys.map((id)=>a.memberNames[id]??s.person(id).name)
     ].any((x)=>x.toLowerCase().contains(q))).toList();
     return ListView(key:const Key('engineer_approval_list'),padding:const EdgeInsets.fromLTRB(17,6,17,110),children:[
       CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Row(children:[
           Icon(Icons.verified_user_rounded,color:cyOrange,size:20),SizedBox(width:8),
-          Expanded(child:Text('ENGINEERING / ATTENDANCE REVIEW',style:TextStyle(
+          Expanded(child:Text('ENGINEERING / GROUP REPORTS',style:TextStyle(
             color:cyOrange,fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1))),
         ]),
         const SizedBox(height:13),
@@ -36,7 +37,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
           (pending.length==1?' attendance notice needs':' attendance notices need')+' your approval.',
           style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w900,height:1.2)),
         const SizedBox(height:8),
-        const Text('Review the work permit, attendance and overtime before approving.',
+        const Text('Review structured attendance and issue reports from your assigned engineering groups.',
           style:TextStyle(color:Color(0xFFBDD0DF),fontSize:12,height:1.6)),
         const SizedBox(height:17),
         Row(children:[
@@ -48,14 +49,29 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
       const SizedBox(height:14),
       Wrap(spacing:8,children:[
         ChoiceChip(key:const Key('approval_pending_tab'),label:Text('Pending ('+pending.length.toString()+')'),
-          selected:!completed,onSelected:(_)=>setState(()=>completed=false)),
+          selected:!completed&&!showIssues,onSelected:(_)=>setState((){completed=false;showIssues=false;})),
         ChoiceChip(key:const Key('approval_completed_tab'),label:Text('Approved ('+approved.length.toString()+')'),
-          selected:completed,onSelected:(_)=>setState(()=>completed=true)),
+          selected:completed&&!showIssues,onSelected:(_)=>setState((){completed=true;showIssues=false;})),
+        ChoiceChip(key:const Key('engineer_issues_tab'),label:Text('Issues ('+issues.length.toString()+')'),
+          selected:showIssues,onSelected:(_)=>setState(()=>showIssues=true)),
       ]),
       const SizedBox(height:12),
       TextField(key:const Key('approval_search'),onChanged:(v)=>setState(()=>search=v),
         decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
-          hintText:'Search date, group, permit or worker')),
+          hintText:'Search group, team, date, permit, worker or issue')),
+      if(showIssues)...[
+        const SectionTitle('Issue / incident reports'),
+        if(issues.isEmpty)const EmptyPanel(title:'No issue reports',message:'Assigned group incident reports will appear here.'),
+        for(final issue in issues.where((i)=>[s.group(i.groupId).name,i.teamName,i.authorName,i.text,i.status,i.createdAt]
+            .any((v)=>v.toLowerCase().contains(q))))Padding(padding:const EdgeInsets.only(bottom:11),child:CyCard(
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(s.group(issue.groupId).name+(issue.teamName.isNotEmpty?' · '+issue.teamName:''),style:const TextStyle(color:cyNavy,fontWeight:FontWeight.w900)),
+            const SizedBox(height:6),
+            Text((issue.authorName.isNotEmpty?issue.authorName:s.person(issue.authorId).name)+' · '+issue.createdAt.replaceFirst('T',' ').split('.').first,style:const TextStyle(color:cyMuted,fontSize:11)),
+            const SizedBox(height:8),StatusPill(issue.status),
+            const SizedBox(height:8),Text(issue.text),
+          ]))),
+      ]else...[
       SectionTitle(completed?'Approval history':'Awaiting your approval',action:visible.length.toString()+' RECORDS'),
       if(visible.isEmpty)EmptyPanel(title:search.isNotEmpty?'No matching notices':
         completed?'No approvals yet':'No pending approvals',
@@ -71,7 +87,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(attendanceGroupName(s,a),style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
               const SizedBox(height:4),
-              Text(a.date+' · '+s.person(a.authorId).name,style:const TextStyle(color:cyMuted,fontSize:11)),
+              Text(a.date+' · '+(a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name),style:const TextStyle(color:cyMuted,fontSize:11)),
             ])),
             const Icon(Icons.chevron_right_rounded,color:cyMuted),
           ]),
@@ -80,7 +96,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             StatusPill(a.permit==null?'LEGACY · NO PERMIT':'PTW '+a.permit!.code),
             StatusPill(a.presentCount.toString()+' present',tint:const Color(0xFF138457),background:const Color(0xFFE7F8EF)),
             StatusPill(a.absentCount.toString()+' absent',tint:const Color(0xFFB63D3D),background:const Color(0xFFFFECEB)),
-            StatusPill(hourLabel(a.totalHours)+'h · '+hourLabel(a.totalOvertime)+'h OT'),
+            StatusPill(hourLabel(a.totalHours-a.totalOvertime)+'h regular · '+hourLabel(a.totalOvertime)+'h OT'),
           ]),
           const SizedBox(height:11),
           AttendanceApprovalSummary(store:s,reportId:a.id,compact:true),
@@ -90,6 +106,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             onPressed:()=>_open(context,a),icon:Icon(completed?Icons.visibility_outlined:Icons.fact_check_rounded,size:17),
             label:Text(completed?'View approval':'Review attendance'))),
         ]))),
+      ],
       if(s is ProductionAppStore)
         const InfoBanner('Approvals are individual and saved to the Cytech server. '
           'A corrected attendance notice starts a fresh review.',color:cyNavy)
@@ -115,3 +132,4 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
         effective:widget.store.isCurrentAttendance(a))));
   }
 }
+

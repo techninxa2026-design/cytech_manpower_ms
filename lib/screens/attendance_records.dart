@@ -9,7 +9,7 @@ import 'attendance_approval_widgets.dart';
 import 'daily_attendance_print.dart';
 
 String attendanceGroupName(AppStore store,AttendanceReport report){
-  if(report.groupName.isNotEmpty)return report.groupName;
+  if(report.groupName.isNotEmpty)return report.groupName+(report.teamName.isNotEmpty?' · '+report.teamName:'');
   for(final group in store.groups){if(group.id==report.groupId)return group.name;}
   return 'Archived group';
 }
@@ -164,7 +164,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
             const SizedBox(height:4),
             Text(proof==null?'No legacy permit':('PTW '+proof.code),style:TextStyle(
               color:verified?const Color(0xFF138457):cyMuted,fontWeight:FontWeight.w800,fontSize:12)),
-            Text('By '+widget.store.person(a.authorId).name,
+            Text('By '+(a.publisherName.isNotEmpty?a.publisherName:widget.store.person(a.authorId).name),
               maxLines:1,overflow:TextOverflow.ellipsis,
               style:const TextStyle(color:cyMuted,fontSize:10)),
           ])),
@@ -207,7 +207,7 @@ class AttendanceRecordDetail extends StatelessWidget{
             fontSize:21,fontWeight:FontWeight.w900)),
           const SizedBox(height:7),
           Text('Attendance date: '+a.date,style:const TextStyle(color:Colors.white70,fontSize:12)),
-          Text('Published by '+store.person(a.authorId).name,style:const TextStyle(
+          Text('Published by '+(a.publisherName.isNotEmpty?a.publisherName:store.person(a.authorId).name),style:const TextStyle(
             color:Colors.white70,fontSize:11)),
           Text('Published: '+a.createdAt.replaceFirst('T',' ').split('.').first,
             style:const TextStyle(color:Colors.white70,fontSize:11)),
@@ -254,7 +254,7 @@ class AttendanceRecordDetail extends StatelessWidget{
           child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
               PersonAvatar(store.person(entry.key)),const SizedBox(width:10),
-              Expanded(child:Text(store.person(entry.key).name,style:const TextStyle(
+              Expanded(child:Text(a.memberNames[entry.key]??store.person(entry.key).name,style:const TextStyle(
                 color:cyNavy,fontWeight:FontWeight.w900,fontSize:13))),
               StatusPill(entry.value?'PRESENT':'ABSENT',
                 tint:entry.value?const Color(0xFF138457):const Color(0xFFB63D3D),
@@ -284,3 +284,4 @@ class _PermitImage extends StatelessWidget {
       child:Center(child:Image.file(File(path),fit:BoxFit.contain,
         errorBuilder:(_,__,___)=>const Text('Photo unavailable',style:TextStyle(color:Colors.white)))))));
 }
+

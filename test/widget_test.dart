@@ -49,8 +49,22 @@ void main(){
       expect(store.workEventsFor('group-1','team-1').single.id,event.id);
       expect(store.workEventsFor('group-1','team-2'),isEmpty);
       expect(event.endDate,isNull);
-      store.endWorkEvent('group-1','team-1',event.id);
+      expect(event.requiredWorkerCount,2);
+      expect(event.description,isEmpty);
+      expect(()=>store.endWorkEvent('group-1','team-1',event.id),throwsStateError);
+      await store.postAttendance('group-1',DateTime.now(),{'ayesha':true,'fahim':true},
+        teamId:'team-1',workEventId:event.id,permit:evidence,
+        hours:{'ayesha':8,'fahim':8},overtimeHours:{'ayesha':0,'fahim':1});
+      final report=store.attendance.firstWhere((a)=>a.workEventId==event.id);
+      expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
+      store.demoAs('ayesha');
+      // Use whichever assigned fixture account has the engineer role.
+      if(!store.canApproveAttendance(report))store.demoAs('fahim');
+      expect(store.canApproveAttendance(report),isTrue);
+      await store.approveAttendance(report.id);
       expect(store.workEventsFor('group-1','team-1').single.completed,isTrue);
+      expect(store.workEventsFor('group-1','team-1').single.completedWorkerCount,2);
+      store.demoAs('admin');
       store.deleteTeamActivity('group-1','team-1','workevent',event.id);
       expect(store.workEventsFor('group-1','team-1'),isEmpty);
       expect(store.events.any((e)=>e.referenceId==event.id),isFalse);
@@ -1076,3 +1090,4 @@ class _RecordingManpowerApi extends ManpowerApi {
     throw StateError('Unexpected request: $method $path');
   }
 }
+

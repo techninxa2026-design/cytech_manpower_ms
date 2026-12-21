@@ -799,29 +799,33 @@ class AttendanceEditor extends StatefulWidget{
 }
 class _AttendanceEditorState extends State<AttendanceEditor>{
   DateTime date=DateTime.now();
-  late final Map<String,bool> status;
+  late final Map<String,bool?> status;
   late final Map<String,double> hours;
+  late final Map<String,double> overtime;
   PermitScan? permitScan;
+  String? workEventId;
   bool publishing=false;
   @override void initState(){
     super.initState();
     final g=widget.store.group(widget.groupId);
-    status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:true};
-    hours={for(final id in status.keys)id:8.0};
+    status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:null};
+    hours={for(final id in status.keys)id:0.0};
+    overtime={for(final id in status.keys)id:0.0};
   }
   Future<void> publish()async{
     final scan=permitScan;
-    if(scan==null||publishing||status.isEmpty)return;
+    if(scan==null||publishing||status.isEmpty||status.values.any((v)=>v==null))return;
     final selectedDate=date;
-    final selectedStatus=Map<String,bool>.of(status);
+    final selectedStatus={for(final e in status.entries)e.key:e.value!};
     final selectedHours=Map<String,double>.of(hours);
+    final selectedOvertime=Map<String,double>.of(overtime);
     setState(()=>publishing=true);
     PermitEvidence? evidence;
     bool saved=false;
     try {
       evidence=await scan.persist();
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,permit:evidence,teamId:widget.teamId);
+        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workEventId:workEventId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
@@ -834,15 +838,15 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     }
   }
   String shiftDisplay(String id){
-    if(!(status[id]??false))return 'Absent · 0 hours';
-    final h=hours[id]??8.0;
-    if(h>=8){return '1 day'+(h>8?' + '+hourLabel(h-8)+'h OT':'');}
-    return hourLabel(h)+'h · partial day';
+    if(status[id]==null)return 'Select attendance';
+    if(status[id]==false)return 'Absent · 0 hours';
+    return hourLabel(hours[id]??0)+'h regular · '+hourLabel(overtime[id]??0)+'h overtime';
   }
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
     if(!widget.store.canPublishTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team supervisor or Admin may publish attendance')));
-    final present=status.values.where((v)=>v).length,absent=status.length-present;
+    final present=status.values.where((v)=>v==true).length,absent=status.values.where((v)=>v==false).length;
+    final unselected=status.length-present-absent;
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
@@ -857,13 +861,23 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           OutlinedButton.icon(onPressed:()async{
             final d=await showDatePicker(context:context,initialDate:date,
               firstDate:DateTime(2020),lastDate:DateTime(2100));
-            if(d!=null)setState(()=>date=d);
+            if(d!=null)setState((){date=d;workEventId=null;});
           },style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
             side:const BorderSide(color:Colors.white38)),
             icon:const Icon(Icons.calendar_month_rounded),
             label:Text(dayKey(date)+'  ·  CHANGE DATE')),
         ])),
         const SizedBox(height:13),
+        if(widget.teamId!=null)DropdownButtonFormField<String>(
+          key:ValueKey('po-$workEventId'),
+          isExpanded:true,initialValue:workEventId??'',
+          decoration:const InputDecoration(labelText:'Work Event (PO)'),
+          items:[const DropdownMenuItem(value:'',child:Text('No Work Event')),
+            for(final event in widget.store.workEventsFor(widget.groupId,widget.teamId!)
+              .where((e)=>!e.completed&&e.requiredWorkerCount!=null&&e.startDate.compareTo(dayKey(date))<=0))
+              DropdownMenuItem(value:event.id,child:Text(event.title,overflow:TextOverflow.ellipsis))],
+          onChanged:publishing?null:(v)=>setState(()=>workEventId=v==''?null:v)),
+        if(widget.teamId!=null)const SizedBox(height:9),
         WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
           onChanged:(scan)=>setState(()=>permitScan=scan)),
         const SizedBox(height:13),
@@ -883,14 +897,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           ]))),
         ]),
         const SectionTitle('Member attendance'),
-        Wrap(spacing:8,runSpacing:6,children:[
-          OutlinedButton.icon(onPressed:publishing?null:()=>setState(()=>status.updateAll((_,__)=>true)),
-            icon:const Icon(Icons.check_circle_outline_rounded,color:Color(0xFF138457),size:17),
-            label:const Text('All present')),
-          OutlinedButton.icon(onPressed:publishing?null:()=>setState(()=>status.updateAll((_,__)=>false)),
-            icon:const Icon(Icons.cancel_outlined,color:Color(0xFFB63D3D),size:17),
-            label:const Text('All absent')),
-        ]),
+        InfoBanner('$unselected worker(s) still need an explicit attendance choice.'),
         const SizedBox(height:10),
         if(status.isEmpty)const EmptyPanel(title:'No group members',
           message:'Ask the admin to assign group members first.'),
@@ -910,24 +917,43 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                 segments:const [
                   ButtonSegment(value:true,label:Text('P',style:TextStyle(fontSize:11))),
                   ButtonSegment(value:false,label:Text('A',style:TextStyle(fontSize:11)))
-                ],selected:{status[id]!},
-                onSelectionChanged:(v)=>setState(()=>status[id]=v.first)),
+                ],emptySelectionAllowed:true,selected:status[id]==null?<bool>{}:{status[id]!},
+                onSelectionChanged:publishing?null:(v)=>setState((){
+                  status[id]=v.isEmpty?null:v.first;
+                  hours[id]=status[id]==true?8.0:0.0;overtime[id]=0.0;
+                })),
             ]),
             if(status[id]??false)...[
               const Divider(height:21),
               Row(children:[
                 const Icon(Icons.schedule_rounded,color:cyOrange,size:17),
                 const SizedBox(width:7),
-                const Expanded(child:Text('HOURS WORKED',style:TextStyle(
+                const Expanded(child:Text('REGULAR HOURS',style:TextStyle(
                   color:cyMuted,fontSize:10,fontWeight:FontWeight.w900))),
                 IconButton(key:Key('hours_minus_'+id),
-                  onPressed:()=>setState(()=>hours[id]=((hours[id]??8)-.5).clamp(0.0,24.0).toDouble()),
+                  onPressed:publishing?null:()=>setState((){hours[id]=((hours[id]??0)-.5).clamp(0.0,8.0).toDouble();if(hours[id]!=8)overtime[id]=0;}),
                   visualDensity:VisualDensity.compact,
                   icon:const Icon(Icons.remove_circle_outline_rounded,color:cyOrange)),
                 Text(hourLabel(hours[id]??8)+' h',key:Key('hours_value_'+id),
                   style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
                 IconButton(key:Key('hours_plus_'+id),
-                  onPressed:()=>setState(()=>hours[id]=((hours[id]??8)+.5).clamp(0.0,24.0).toDouble()),
+                  onPressed:publishing?null:()=>setState(()=>hours[id]=((hours[id]??0)+.5).clamp(0.0,8.0).toDouble()),
+                  visualDensity:VisualDensity.compact,
+                  icon:const Icon(Icons.add_circle_rounded,color:cyOrange)),
+              ]),
+              Row(children:[
+                const Icon(Icons.more_time_rounded,color:cyOrange,size:17),
+                const SizedBox(width:7),
+                const Expanded(child:Text('OVERTIME HOURS',style:TextStyle(
+                  color:cyMuted,fontSize:10,fontWeight:FontWeight.w900))),
+                IconButton(key:Key('overtime_minus_'+id),
+                  onPressed:publishing||hours[id]!=8?null:()=>setState(()=>overtime[id]=((overtime[id]??0)-.5).clamp(0.0,16.0).toDouble()),
+                  visualDensity:VisualDensity.compact,
+                  icon:const Icon(Icons.remove_circle_outline_rounded,color:cyOrange)),
+                Text(hourLabel(overtime[id]??0)+' h',key:Key('overtime_value_'+id),
+                  style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
+                IconButton(key:Key('overtime_plus_'+id),
+                  onPressed:publishing||hours[id]!=8?null:()=>setState(()=>overtime[id]=((overtime[id]??0)+.5).clamp(0.0,16.0).toDouble()),
                   visualDensity:VisualDensity.compact,
                   icon:const Icon(Icons.add_circle_rounded,color:cyOrange)),
               ]),
@@ -939,18 +965,18 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                   Text(shiftDisplay(id),style:const TextStyle(
                     color:cyOrange,fontSize:10,fontWeight:FontWeight.w900)),
                 ])),
-            ]else const Padding(padding:EdgeInsets.only(top:8),
+            ]else if(status[id]==false)const Padding(padding:EdgeInsets.only(top:8),
               child:StatusPill('ABSENT · 0 HOURS',
                 tint:Color(0xFFB63D3D),background:Color(0xFFFFECEB))),
           ]))),
         const SizedBox(height:12),
-        const InfoBanner('8 hours = 1 regular day. Hours over 8 are recorded as overtime. '
+        const InfoBanner('Select attendance manually. Enter regular hours (up to 8) and overtime (up to 16) separately. '
           'Publishing saves current worker wage rates and OT policy for historical payroll.',color:cyOrange),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
-          onPressed:status.isEmpty||permitScan==null||publishing?null:publish,
+          onPressed:status.isEmpty||unselected>0||permitScan==null||publishing?null:publish,
           icon:const Icon(Icons.campaign_rounded),
           label:Text(publishing?'SAVING ATTENDANCE…':permitScan==null?'VERIFY WORK PERMIT FIRST':'PUBLISH OFFICIAL NOTICE')))),
     ])));
@@ -1011,3 +1037,4 @@ class _ComplaintEditorState extends State<ComplaintEditor>{
     ])));
   }
 }
+

@@ -23,21 +23,21 @@ class TeamWorkEventsController extends GetxController {
   final RxSet<String> selectedWorkers=<String>{}.obs;
   final Rxn<PlatformFile> pickedFile=Rxn<PlatformFile>();
   final title=TextEditingController();
-  final details=TextEditingController();
+  final poCount=TextEditingController();
   String _lastSignature='';
 
   @override void onInit(){super.onInit();store.addListener(_sync);_sync();}
   void _sync(){
     if(isClosed)return;
     final next=store.workEventsFor(groupId,teamId);
-    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.memberIds.join(",")}')
+    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.requiredWorkerCount}:${e.completedWorkerCount}:${e.memberIds.join(",")}')
         .join('|');
     if(fingerprint==_lastSignature)return;
     _lastSignature=fingerprint;
     records.assignAll(next);
   }
-  bool get canCreate=>store.groups.any((g)=>g.id==groupId&&
-    store.canPublishTeam(g,teamId));
+  bool get canCreate=>store.isAdmin&&store.groups.any((g)=>g.id==groupId&&store.canEnterTeam(g,teamId));
+  bool get canFinish=>store.groups.any((g)=>g.id==groupId&&store.canPublishTeam(g,teamId));
   List<String> get workers{
     final g=store.groups.where((g)=>g.id==groupId).firstOrNull;
     return g==null?[]:store.roomMemberIds(g,teamId);
@@ -47,7 +47,7 @@ class TeamWorkEventsController extends GetxController {
     else{selectedWorkers.add(id);}
   }
   void resetForm(){
-    title.clear();details.clear();selectedWorkers.clear();pickedFile.value=null;
+    title.clear();poCount.clear();selectedWorkers.clear();pickedFile.value=null;
     startDate.value=DateTime.now();endDate.value=null;
   }
   Future<void> chooseDate(BuildContext context,{required bool ending})async{
@@ -73,14 +73,15 @@ class TeamWorkEventsController extends GetxController {
   }
   Future<void> create()async{
     if(busy.value)return;
-    if(!canCreate)throw StateError('Only Team Supervisor or Admin can declare Work Events.');
+    if(!canCreate)throw StateError('Only Admin can declare Work Events.');
     final text=title.text.trim(),start=startDate.value,end=endDate.value;
     if(text.length<3||text.length>160)throw ArgumentError('Work title must be 3–160 characters.');
-    if(details.text.length>3000)throw ArgumentError('Description must be 3000 characters or less.');
     if(end!=null&&DateUtils.dateOnly(end).isBefore(DateUtils.dateOnly(start)))
       throw ArgumentError('End date cannot be before start.');
     if(selectedWorkers.isEmpty||selectedWorkers.any((id)=>!workers.contains(id)))
       throw ArgumentError('Select at least one assigned Team worker.');
+    final target=int.tryParse(poCount.text.trim());
+    if(target==null||target<1||target>selectedWorkers.length)throw ArgumentError('PO manpower must be between 1 and the number of selected workers.');
     busy.value=true;
     try{
       if(store is ProductionAppStore){
@@ -91,12 +92,12 @@ class TeamWorkEventsController extends GetxController {
         if(bytes!=null&&(bytes.length>5*1024*1024||bytes.isEmpty))
           throw StateError('Document must not exceed 5MB.');
         await (store as ProductionAppStore).createWorkEventRemote(
-          groupId:groupId,teamId:teamId,title:text,description:details.text,
+          groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,
           startDate:start,endDate:end,memberIds:selectedWorkers.toList(),
           documentBytes:bytes,documentName:file?.name);
       }else{
-        store.createWorkEvent(groupId:groupId,teamId:teamId,title:text,
-          description:details.text,startDate:start,endDate:end,
+        store.createWorkEvent(groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,
+          startDate:start,endDate:end,
           memberIds:selectedWorkers.toList(),documentName:pickedFile.value?.name);
       }
       resetForm();composerOpen.value=false;
@@ -105,7 +106,7 @@ class TeamWorkEventsController extends GetxController {
 
   Future<void> finish(WorkEvent e) async {
     if(busy.value)return;
-    if(!canCreate)throw StateError('Only Team Supervisor or Admin can end Work Events.');
+    if(!canFinish)throw StateError('Only Team Supervisor or Admin can end Work Events.');
     if(!e.canEnd)throw StateError('Work Event cannot finish before its planned ending date.');
     busy.value=true;
     try{
@@ -149,7 +150,7 @@ class TeamWorkEventsController extends GetxController {
   }
   @override void onClose(){
     store.removeListener(_sync);
-    title.dispose();details.dispose();
+    title.dispose();poCount.dispose();
     super.onClose();
   }
 }
@@ -226,9 +227,9 @@ class TeamWorkEventsPanel extends StatelessWidget {
       const SizedBox(height:12),
       TextField(controller:controller.title,maxLength:160,
         decoration:const InputDecoration(labelText:'Work event title *')),
+      TextField(controller:controller.poCount,keyboardType:TextInputType.number,
+        decoration:const InputDecoration(labelText:'PO manpower required *',helperText:'Completes automatically on approved attendance')),
       const SizedBox(height:9),
-      TextField(controller:controller.details,maxLength:3000,minLines:2,maxLines:4,
-        decoration:const InputDecoration(labelText:'Description / work instructions')),
       const SizedBox(height:11),
       Row(children:[
         Expanded(child:OutlinedButton.icon(
@@ -292,8 +293,6 @@ class TeamWorkEventsPanel extends StatelessWidget {
               fontWeight:FontWeight.w800,fontSize:10)),
         ]))
       ]),
-      if(e.description.isNotEmpty)Padding(padding:const EdgeInsets.only(top:12),
-        child:Text(e.description,style:const TextStyle(color:cyNavy,fontSize:12,height:1.5))),
       const SizedBox(height:12),
       Row(children:[
         Expanded(child:_datePill('START',_date(e.startDate))),
@@ -301,6 +300,11 @@ class TeamWorkEventsPanel extends StatelessWidget {
         Expanded(child:_datePill('PLANNED END',_date(e.endDate))),
       ]),
       const SizedBox(height:13),
+      if(e.requiredWorkerCount!=null)...[
+        Text('PO progress: ${e.completedWorkerCount} / ${e.requiredWorkerCount} workers',style:const TextStyle(fontWeight:FontWeight.w800)),
+        LinearProgressIndicator(value:(e.completedWorkerCount/e.requiredWorkerCount!).clamp(0.0,1.0).toDouble()),
+        const SizedBox(height:12),
+      ],
       const Text('WORKERS ON THIS EVENT',style:TextStyle(fontSize:10,
         color:cyMuted,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
@@ -318,7 +322,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
       if(e.completed)Padding(padding:const EdgeInsets.only(top:10),
         child:Text('Ended: ${_date(e.endedAt)}',
           style:const TextStyle(fontSize:11,color:Color(0xFF188859),fontWeight:FontWeight.w800))),
-      if(controller.canCreate&&!e.completed)Padding(padding:const EdgeInsets.only(top:12),
+      if(controller.canFinish&&!e.completed&&e.requiredWorkerCount==null)Padding(padding:const EdgeInsets.only(top:12),
         child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
           onPressed:(!e.canEnd||controller.busy.value)?null:()async{
             final answer=await showDialog<bool>(context:context,builder:(ctx)=>
@@ -349,3 +353,4 @@ class TeamWorkEventsPanel extends StatelessWidget {
       Text(date,style:const TextStyle(color:cyNavy,fontSize:11,fontWeight:FontWeight.w900)),
     ]));
 }
+

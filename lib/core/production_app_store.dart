@@ -499,18 +499,22 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       _background(() => api.request('POST', '/groups/$groupId/messages',
         body:{'text':text,'teamId':teamId}));
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-      {Map<String,double>? hours, PermitEvidence? permit,String? teamId}) async {
+      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId}) async {
     if (permit==null || !permit.isValid) {
       throw StateError('A verified Work Permit is required.');
     }
-    final members = status.entries.map((entry) => {
-      'personId': entry.key,
-      'present': entry.value,
-      'hours': entry.value ? (hours?[entry.key] ?? 8.0) : 0.0
+    if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Team Supervisor or Admin may publish.');
+    final members = status.entries.map((entry) {
+      final regular=entry.value?(hours?[entry.key]??(overtimeHours==null?8.0:0.0)):0.0;
+      final extra=entry.value?(overtimeHours?[entry.key]??0.0):0.0;
+      if(overtimeHours!=null&&(!regular.isFinite||!extra.isFinite||regular<0||regular>8||extra<0||extra>16||
+          (regular*2)%1!=0||(extra*2)%1!=0||(extra>0&&regular!=8)))throw ArgumentError('Invalid regular or overtime hours.');
+      return {'personId':entry.key,'present':entry.value,'hours':regular+extra,
+        if(overtimeHours!=null)'regularHours':regular,if(overtimeHours!=null)'overtimeHours':extra};
     }).toList();
     await _submit(() => api.multipart('/attendance/publish', {
       'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-      'confirmedCode':permit.code,'linesJson':jsonEncode(members)
+      'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workEventId!=null)'workEventId':workEventId
     },fileField:'permit',filePath:permit.imagePath));
   }
   @override void sendComplaint(String groupId,String text,{String? teamId}) =>
@@ -667,22 +671,22 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
 
   Future<void> createWorkEventRemote({
     required String groupId,required String teamId,required String title,
-    required String description,required DateTime startDate,DateTime? endDate,
-    required List<String> memberIds,Uint8List? documentBytes,String? documentName
+    String description="",required DateTime startDate,DateTime? endDate,
+    required List<String> memberIds,Uint8List? documentBytes,String? documentName,int? requiredWorkerCount
   }) async {
     final members=memberIds.toSet().toList();
     final g=group(groupId);
-    if(!canPublishTeam(g,teamId))throw StateError('Supervisor or Admin required.');
+    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can create Work Events.');
     if(title.trim().length<3||members.isEmpty||
        members.any((id)=>!roomMemberIds(g,teamId).contains(id)))
       throw ArgumentError('Provide a title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)
       throw ArgumentError('End date cannot precede start date.');
     await _submit(()=>api.multipartWorkEvent('/groups/$groupId/teams/$teamId/work-events',{
-      'title':title.trim(),'description':description.trim(),
+      'title':title.trim(),
       'startDate':dayKey(startDate),
       if(endDate!=null)'endDate':dayKey(endDate),
-      'memberIdsJson':jsonEncode(members)
+      'memberIdsJson':jsonEncode(members),'requiredWorkerCount':(requiredWorkerCount??members.length).toString()
     },documentBytes:documentBytes,documentName:documentName));
   }
 
@@ -1069,3 +1073,4 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       ));
 
 }
+
