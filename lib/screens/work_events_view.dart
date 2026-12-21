@@ -30,14 +30,15 @@ class TeamWorkEventsController extends GetxController {
   void _sync(){
     if(isClosed)return;
     final next=store.workEventsFor(groupId,teamId);
-    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.requiredWorkerCount}:${e.completedWorkerCount}:${e.memberIds.join(",")}')
+    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.requiredWorkerCount}:${e.completedWorkerCount}:${e.memberIds.join(",")}:${e.canViewDetails}:${e.canLinkAttendance}:${e.documentName}')
         .join('|');
     if(fingerprint==_lastSignature)return;
     _lastSignature=fingerprint;
     records.assignAll(next);
   }
   bool get canCreate=>store.isAdmin&&store.groups.any((g)=>g.id==groupId&&store.canEnterTeam(g,teamId));
-  bool get canFinish=>store.groups.any((g)=>g.id==groupId&&store.canPublishTeam(g,teamId));
+  bool get canFinish=>store.isAdmin;
+  bool get canViewPo=>store.isAdmin||store.canReviewGroup(groupId);
   List<String> get workers{
     final g=store.groups.where((g)=>g.id==groupId).firstOrNull;
     return g==null?[]:store.roomMemberIds(g,teamId);
@@ -106,7 +107,7 @@ class TeamWorkEventsController extends GetxController {
 
   Future<void> finish(WorkEvent e) async {
     if(busy.value)return;
-    if(!canFinish)throw StateError('Only Team Supervisor or Admin can end Work Events.');
+    if(!canFinish)throw StateError('Only Admin can end Work Events.');
     if(!e.canEnd)throw StateError('Work Event cannot finish before its planned ending date.');
     busy.value=true;
     try{
@@ -127,6 +128,7 @@ class TeamWorkEventsController extends GetxController {
     }finally{busy.value=false;}
   }
   Future<void> saveDocument(WorkEvent e)async{
+    if(!canViewPo||!e.canViewDetails)throw StateError('PO document access denied.');
     if(e.documentName==null||!e.hasDocument)
       throw StateError('No document attached.');
     if(store is! ProductionAppStore)
@@ -184,10 +186,10 @@ class TeamWorkEventsPanel extends StatelessWidget {
         const Text('Work events',style:TextStyle(
           color:cyNavy,fontSize:23,fontWeight:FontWeight.w900)),
         const SizedBox(height:7),
-        const Text('Start and end dates, your crew and private work documents — updated as Team records change.',
+        Text(controller.canViewPo?'Start and end dates, crew and private work documents.':'Task titles and starting dates.',
           style:TextStyle(fontSize:12,color:cyMuted,height:1.5)),
         const SizedBox(height:13),
-        Row(children:[
+        if(controller.canViewPo)Row(children:[
           Expanded(child:_metric('${records.where((e)=>!e.completed).length}',
             'ACTIVE / UPCOMING',cyOrange)),
           const SizedBox(width:9),
@@ -273,7 +275,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
           _guard(context,controller.create,success:'Work event created. Team notified.'),
         child:Text(controller.busy.value?'SAVING…':'PUBLISH EVENT & NOTIFY TEAM'))),
     ]));
-  Widget _eventCard(BuildContext context,WorkEvent e)=>Container(
+  Widget _eventCard(BuildContext context,WorkEvent e)=>!controller.canViewPo||!e.canViewDetails?CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.title,style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy)),const SizedBox(height:8),Text("Start: "+_date(e.startDate))])):Container(
     key:ValueKey('work_event_${e.id}'),
     padding:const EdgeInsets.all(16),
     decoration:BoxDecoration(color:Colors.white,
@@ -309,7 +311,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
         color:cyMuted,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
       Wrap(spacing:6,runSpacing:6,children:[
-        for(final id in e.memberIds)Chip(label:Text(controller.store.person(id).name),
+        for(final id in e.memberIds)Chip(label:Text(e.memberNames[id]??controller.store.person(id).name),
           materialTapTargetSize:MaterialTapTargetSize.shrinkWrap),
       ]),
       if(e.hasDocument)Padding(padding:const EdgeInsets.only(top:9),

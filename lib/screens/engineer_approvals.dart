@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import '../core/workforce_reactive.dart';
 import '../core/app_store.dart';
 import '../core/production_app_store.dart';
@@ -13,16 +15,17 @@ class EngineerApprovalsCenter extends StatefulWidget{
   @override State<EngineerApprovalsCenter> createState()=>_EngineerApprovalsCenterState();
 }
 class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
-  bool completed=false,showIssues=false;
+  bool completed=false,showIssues=false,showPo=false;
   String search='';
   @override Widget build(BuildContext context)=>WorkforceReactive(store:widget.store,builder:(context,_){
     final s=widget.store;
     if(!s.hasEngineerRole)return const Center(child:Text('Assigned engineers only'));
     final pending=s.engineerPendingAttendance,approved=s.engineerApprovedAttendance;
     final issues=s.engineerIssues;
+    final po=s.workEvents.where((e)=>s.canReviewGroup(e.groupId)&&e.canViewDetails).toList()..sort((a,b)=>b.startDate.compareTo(a.startDate));
     final q=search.trim().toLowerCase();
     final visible=(completed?approved:pending).where((a)=>[
-      a.date,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
+      a.date,a.workedUnderCompany,a.reviewEngineerName,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
       ...a.present.keys.map((id)=>a.memberNames[id]??s.person(id).name)
     ].any((x)=>x.toLowerCase().contains(q))).toList();
     return ListView(key:const Key('engineer_approval_list'),padding:const EdgeInsets.fromLTRB(17,6,17,110),children:[
@@ -49,17 +52,40 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
       const SizedBox(height:14),
       Wrap(spacing:8,children:[
         ChoiceChip(key:const Key('approval_pending_tab'),label:Text('Pending ('+pending.length.toString()+')'),
-          selected:!completed&&!showIssues,onSelected:(_)=>setState((){completed=false;showIssues=false;})),
+          selected:!completed&&!showIssues&&!showPo,onSelected:(_)=>setState((){completed=false;showIssues=false;showPo=false;})),
         ChoiceChip(key:const Key('approval_completed_tab'),label:Text('Approved ('+approved.length.toString()+')'),
-          selected:completed&&!showIssues,onSelected:(_)=>setState((){completed=true;showIssues=false;})),
+          selected:completed&&!showIssues&&!showPo,onSelected:(_)=>setState((){completed=true;showIssues=false;showPo=false;})),
         ChoiceChip(key:const Key('engineer_issues_tab'),label:Text('Issues ('+issues.length.toString()+')'),
-          selected:showIssues,onSelected:(_)=>setState(()=>showIssues=true)),
+          selected:showIssues,onSelected:(_)=>setState((){showIssues=true;showPo=false;})),
+        ChoiceChip(key:const Key("engineer_po_tab"),label:Text("Work Events / PO ("+po.length.toString()+")"),selected:showPo,onSelected:(_)=>setState((){showPo=true;showIssues=false;})),
       ]),
       const SizedBox(height:12),
       TextField(key:const Key('approval_search'),onChanged:(v)=>setState(()=>search=v),
         decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
           hintText:'Search group, team, date, permit, worker or issue')),
-      if(showIssues)...[
+      if(showPo)...[
+        const SectionTitle('Work Events / PO'),
+        if(po.isEmpty)const EmptyPanel(title:'No work events',message:'Work Events from assigned groups appear here.'),
+        for(final event in po.where((e)=>[e.title,e.teamName,s.group(e.groupId).name,e.startDate].any((v)=>v.toLowerCase().contains(q))))
+          Padding(padding:const EdgeInsets.only(bottom:11),child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(event.title,style:const TextStyle(color:cyNavy,fontWeight:FontWeight.w900,fontSize:16)),
+            Text(s.group(event.groupId).name+' · '+event.teamName),
+            Text('Starts: '+event.startDate),
+            if(event.endDate!=null)Text('Planned end: '+event.endDate!),
+            StatusPill(event.completed?'COMPLETED':'ACTIVE / UPCOMING'),
+            if(event.endedAt!=null)Text('Completed: '+event.endedAt!.split('T').first),
+            if(event.requiredWorkerCount!=null)Text('PO manpower: ${event.completedWorkerCount} / ${event.requiredWorkerCount}'),
+            Text('Assigned workers: '+event.memberIds.map((id)=>event.memberNames[id]??s.person(id).name).join(', ')),
+            if(event.hasDocument&&s is ProductionAppStore)TextButton.icon(
+              icon:const Icon(Icons.download),label:Text(event.documentName??'PO document'),
+              onPressed:()async{
+                try{
+                  final bytes=await s.downloadWorkEventDocumentRemote(event.groupId,event.teamId,event.id);
+                  await FilePicker.platform.saveFile(fileName:event.documentName??'PO.pdf',bytes:Uint8List.fromList(bytes));
+                }catch(e){if(context.mounted)toast(context,'Download failed: $e');}
+              }),
+          ]))),
+      ]else if(showIssues)...[
         const SectionTitle('Issue / incident reports'),
         if(issues.isEmpty)const EmptyPanel(title:'No issue reports',message:'Assigned group incident reports will appear here.'),
         for(final issue in issues.where((i)=>[s.group(i.groupId).name,i.teamName,i.authorName,i.text,i.status,i.createdAt]
@@ -87,6 +113,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(attendanceGroupName(s,a),style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
               const SizedBox(height:4),
+              if(a.workedUnderCompany.isNotEmpty)Text(a.workedUnderCompany+" · "+a.reviewEngineerName,style:const TextStyle(color:cyMuted,fontSize:11)),
               Text(a.date+' · '+(a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name),style:const TextStyle(color:cyMuted,fontSize:11)),
             ])),
             const Icon(Icons.chevron_right_rounded,color:cyMuted),

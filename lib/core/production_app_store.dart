@@ -498,12 +498,19 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   @override void postMessage(String groupId,String text,{String? teamId}) =>
       _background(() => api.request('POST', '/groups/$groupId/messages',
         body:{'text':text,'teamId':teamId}));
+  @override Future<AttendanceRoutingOptions> attendanceRouting(String groupId,String? teamId) async {
+    final data=await api.request('GET','/groups/$groupId/attendance-routing'+(teamId==null?'':'?teamId=$teamId')) as Map;
+    return AttendanceRoutingOptions(List<String>.from(data['companies'] as List),
+      {for(final e in data['engineers'] as List)e['id'].toString():e['name'].toString()},
+      List<String>.from(data['permanentWorkerIds'] as List));
+  }
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId}) async {
+      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId}) async {
     if (permit==null || !permit.isValid) {
       throw StateError('A verified Work Permit is required.');
     }
     if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Team Supervisor or Admin may publish.');
+    if(workedUnderCompany==null||reviewEngineerId==null)throw ArgumentError('Select company and reviewing engineer.');
     final members = status.entries.map((entry) {
       final regular=entry.value?(hours?[entry.key]??(overtimeHours==null?8.0:0.0)):0.0;
       final extra=entry.value?(overtimeHours?[entry.key]??0.0):0.0;
@@ -514,7 +521,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     }).toList();
     await _submit(() => api.multipart('/attendance/publish', {
       'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-      'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workEventId!=null)'workEventId':workEventId
+      'confirmedCode':permit.code,'linesJson':jsonEncode(members),'workedUnderCompany':workedUnderCompany,'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
     },fileField:'permit',filePath:permit.imagePath));
   }
   @override void sendComplaint(String groupId,String text,{String? teamId}) =>
@@ -691,8 +698,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
 
   Future<void> endWorkEventRemote(String groupId,String teamId,String eventId) async {
-    if(!canPublishTeam(group(groupId),teamId))
-      throw StateError('Only Team Supervisor or Admin may end this event.');
+    if(!isAdmin)throw StateError('Only Admin may end this event.');
     await _submit(()=>api.request('POST',
       '/groups/$groupId/teams/$teamId/work-events/$eventId/end'));
   }
@@ -713,8 +719,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
 
   Future<List<int>> downloadWorkEventDocumentRemote(String groupId,String teamId,
       String eventId) async {
-    if(!canEnterTeam(group(groupId),teamId))
-      throw StateError('Not assigned to this Team.');
+    if(!isAdmin&&!canReviewGroup(groupId))throw StateError('Only Admin and assigned group engineers may access PO documents.');
     return api.bytes('/groups/$groupId/teams/$teamId/work-events/$eventId/document');
   }
 

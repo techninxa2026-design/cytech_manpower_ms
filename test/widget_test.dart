@@ -75,6 +75,38 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('attendance routing reuses company, selects permanent workers and isolates selected engineer',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveGroupTeams('group-1',[
+        GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
+        GroupTeamAssignment(teamId:'team-2',role:'engineer',assignedOn:'2026-12-14')
+      ]);
+      final i=store.teams.indexWhere((t)=>t.id=='team-1'),team=store.team('team-1');
+      store.teams[i]=CrewTeam(id:team.id,name:team.name,description:team.description,
+        memberIds:team.memberIds,permanentMemberIds:['fahim']);
+      final routes=await store.attendanceRouting('group-1','team-1');
+      expect(routes.permanentWorkerIds,['fahim']);
+      expect(routes.companies,contains('Cytech Engineering'));
+      expect(routes.engineers,contains('sadia'));
+      await store.postAttendance('group-1',DateTime.now(),{'fahim':true},
+        teamId:'team-1',permit:evidence,workedUnderCompany:'Cytech Engineering',reviewEngineerId:'sadia');
+      final report=store.attendance.first;
+      expect(report.workedUnderCompany,'Cytech Engineering');
+      expect(report.reviewEngineerId,'sadia');
+      store.demoAs('sadia');
+      expect(store.canApproveAttendance(report),isTrue);
+      store.demoAs('fahim');
+      expect(store.canInspectAttendance(report),isFalse);
+      expect(store.canApproveAttendance(report),isFalse);
+      final redacted=WorkEvent.fromJson({'id':'po','groupId':'group-1','teamId':'team-1',
+        'title':'Task','startDate':'2026-12-21','canViewDetails':false,'canLinkAttendance':true});
+      expect(redacted.canViewDetails,isFalse);
+      expect(redacted.canLinkAttendance,isTrue);
+      expect(redacted.requiredWorkerCount,isNull);
+    }finally{store.dispose();}
+  });
+
   testWidgets('GetX Work Events tab reacts to Team updates without navigation',(tester)async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     store.saveGroupTeams('group-1',[
