@@ -505,12 +505,11 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       List<String>.from(data['permanentWorkerIds'] as List));
   }
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId}) async {
+      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
     if (permit==null || !permit.isValid) {
       throw StateError('A verified Work Permit is required.');
     }
     if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Team Supervisor or Admin may publish.');
-    if(workedUnderCompany==null||reviewEngineerId==null)throw ArgumentError('Select company and reviewing engineer.');
     final members = status.entries.map((entry) {
       final regular=entry.value?(hours?[entry.key]??(overtimeHours==null?8.0:0.0)):0.0;
       final extra=entry.value?(overtimeHours?[entry.key]??0.0):0.0;
@@ -519,10 +518,10 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       return {'personId':entry.key,'present':entry.value,'hours':regular+extra,
         if(overtimeHours!=null)'regularHours':regular,if(overtimeHours!=null)'overtimeHours':extra};
     }).toList();
-    await _submit(() => api.multipart('/attendance/publish', {
+    await _submit(() => api.multipartRequest('POST','/attendance/publish', {
       'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-      'confirmedCode':permit.code,'linesJson':jsonEncode(members),'workedUnderCompany':workedUnderCompany,'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
-    },fileField:'permit',filePath:permit.imagePath));
+      if(workplace!=null)'workplace':workplace.trim(),'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workedUnderCompany!=null)'workedUnderCompany':workedUnderCompany,if(reviewEngineerId!=null)'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
+    },files:{if(permit.imagePath.isNotEmpty)'permit':permit.imagePath}));
   }
   @override void sendComplaint(String groupId,String text,{String? teamId}) =>
       _background(() => api.request('POST','/groups/$groupId/complaints',

@@ -52,30 +52,39 @@ void main(){
       expect(event.requiredWorkerCount,2);
       expect(event.description,isEmpty);
       expect(()=>store.endWorkEvent('group-1','team-1',event.id),throwsStateError);
+      final second=store.createWorkEvent(groupId:'group-1',teamId:'team-1',
+        title:'Second matching PO',startDate:DateTime.parse(event.startDate),
+        memberIds:['ayesha','fahim']);
       for(var day=2;day>=0;day--){
         store.demoAs('admin');
         await store.postAttendance('group-1',DateTime.now().subtract(Duration(days:day)),
-          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',workEventId:event.id,
+          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',reviewEngineerId:'sadia',
           permit:evidence,hours:{'ayesha':day>0?8:0,'fahim':day==0?8:0},
           overtimeHours:{'ayesha':0,'fahim':day==0?1:0});
-        final report=store.attendance.firstWhere((a)=>a.workEventId==event.id);
-        expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
+        final report=store.attendance.first;
+        expect(report.workEventId,isNull);
+        expect(store.workEventsFor('group-1','team-1').every((e)=>!e.completed),isTrue);
         store.demoAs('sadia'); // Engineer assigned to the other team in this group.
         expect(store.canApproveAttendance(report),isTrue);
         expect(()=>store.createWorkEvent(groupId:'group-1',teamId:'team-2',
           title:'Forbidden event',startDate:DateTime.now(),memberIds:['sadia']),throwsStateError);
         await store.approveAttendance(report.id);
-        expect(store.workEventsFor('group-1','team-1').single.completedWorkerCount,day==0?2:1);
-        expect(store.workEventsFor('group-1','team-1').single.completed,day==0);
+        final overlapping=store.workEventsFor('group-1','team-1');
+        expect(overlapping.length,2);
+        for(final po in overlapping){
+          expect(po.completedWorkerCount,day==0?2:1);
+          expect(po.completed,day==0);
+        }
       }
       store.demoAs('admin');
+      store.deleteTeamActivity('group-1','team-1','workevent',second.id);
       store.deleteTeamActivity('group-1','team-1','workevent',event.id);
       expect(store.workEventsFor('group-1','team-1'),isEmpty);
       expect(store.events.any((e)=>e.referenceId==event.id),isFalse);
     }finally{store.dispose();}
   });
 
-  test('attendance routing reuses company, selects permanent workers and isolates selected engineer',()async{
+  test('attendance routing reuses company, identifies permanent workers and isolates selected engineer',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
       store.saveGroupTeams('group-1',[
@@ -858,14 +867,37 @@ void main(){
       permit:evidence),throwsStateError);
   });
 
-  testWidgets('attendance publish is disabled before a verified Work Permit',(tester)async{
+  test('company only and default publish to Cytech with typed number and overtime',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final proof=PermitEvidence(code:'01234',imagePath:'',scannedAt:DateTime.now().toIso8601String());
+      final routes=await store.attendanceRouting('group-1',null);
+      for(final company in <String?>[null,routes.companies.first]){
+        await store.postAttendance('group-1',DateTime.now(),{'fahim':true},
+          workplace:'Plant B',workedUnderCompany:company,permit:proof,hours:{'fahim':8},overtimeHours:{'fahim':2.5});
+        final report=store.attendance.first;
+        expect(report.isCytech,isTrue);
+        expect(AttendanceReport.fromJson(report.toJson()).workplace,'Plant B');
+        expect(report.daysLabel,'1 day');
+        expect(report.totalOvertime,2.5);
+        expect(report.totalHours,10.5);
+        expect(report.permit!.code,'01234');
+        store.demoAs('fahim');
+        expect(store.canInspectAttendance(report),isFalse);
+        await expectLater(store.approveAttendance(report.id),throwsStateError);
+        store.demoAs('admin');
+      }
+    }finally{store.dispose();}
+  });
+
+  testWidgets('attendance publish is disabled before permit entry',(tester)async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
       home:AttendanceEditor(store:store,groupId:'group-1')));
     await tester.pumpAndSettle();
     final button=tester.widget<FilledButton>(find.byKey(const Key('publish_attendance')));
     expect(button.onPressed,isNull);
-    expect(find.text('VERIFY WORK PERMIT FIRST'),findsOneWidget);
+    expect(find.text('Enter 5 permit digits'),findsOneWidget);
   });
 
   testWidgets('admin can open records while members do not see them', (tester) async {
@@ -913,6 +945,9 @@ void main(){
     final store=AppStore();await store.initialize();store.enter(username:'ayesha');
     await store.postAttendance('group-1',DateTime(2026,11,22),
       {'fahim':true,'nabila':true},hours:{'fahim':9,'nabila':8},permit:evidence);
+    // Historical reports had no route and allowed each group engineer to review.
+    store.attendance[0]=AttendanceReport.fromJson({...store.attendance.first.toJson(),
+      'reviewEngineerName':'','workedUnderCompany':''});
     final report=store.attendance.first;
     expect(report.approvals,isEmpty);
     await expectLater(store.approveAttendance(report.id),throwsStateError);
@@ -940,7 +975,7 @@ void main(){
     expect(saved.hoursFor('fahim'),9);
     expect(saved.permit!.code,evidence.code);
     await restored.postAttendance('group-1',DateTime(2026,11,22),
-      {'fahim':true,'nabila':true},hours:{'fahim':8,'nabila':8},permit:evidence);
+      {'fahim':true,'nabila':true},hours:{'fahim':8,'nabila':8},permit:evidence,reviewEngineerId:'fahim');
     final corrected=restored.attendance.first;
     expect(corrected.id,isNot(report.id));
     expect(corrected.approvals,isEmpty);
@@ -993,7 +1028,7 @@ void main(){
     final day=DateTime(2026,11,22);
     await store.postAttendance('group-1',day,{'fahim':true},hours:{'fahim':12},permit:proof);
     final old=store.attendance.first;
-    await store.postAttendance('group-1',day,{'fahim':true,'rafi':false},hours:{'fahim':9},permit:proof);
+    await store.postAttendance('group-1',day,{'fahim':true,'rafi':false},hours:{'fahim':9},permit:proof,reviewEngineerId:'fahim');
     final latest=store.attendance.first;
     await store.postAttendance('group-2',day,{'tanvir':true},hours:{'tanvir':8},permit:proof);
     store.demoAs('fahim');await store.approveAttendance(latest.id);

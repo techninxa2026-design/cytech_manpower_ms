@@ -25,7 +25,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
     final po=s.workEvents.where((e)=>s.canReviewGroup(e.groupId)&&e.canViewDetails).toList()..sort((a,b)=>b.startDate.compareTo(a.startDate));
     final q=search.trim().toLowerCase();
     final visible=(completed?approved:pending).where((a)=>[
-      a.date,a.workedUnderCompany,a.reviewEngineerName,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
+      a.date,a.workplace,a.workedUnderCompany,a.reviewEngineerName,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
       ...a.present.keys.map((id)=>a.memberNames[id]??s.person(id).name)
     ].any((x)=>x.toLowerCase().contains(q))).toList();
     return ListView(key:const Key('engineer_approval_list'),padding:const EdgeInsets.fromLTRB(17,6,17,110),children:[
@@ -113,6 +113,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(attendanceGroupName(s,a),style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
               const SizedBox(height:4),
+              if(a.workplace.isNotEmpty)Text(a.workplace),
               if(a.workedUnderCompany.isNotEmpty)Text(a.workedUnderCompany+" · "+a.reviewEngineerName,style:const TextStyle(color:cyMuted,fontSize:11)),
               Text(a.date+' · '+(a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name),style:const TextStyle(color:cyMuted,fontSize:11)),
             ])),
@@ -123,7 +124,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             StatusPill(a.permit==null?'LEGACY · NO PERMIT':'PTW '+a.permit!.code),
             StatusPill(a.presentCount.toString()+' present',tint:const Color(0xFF138457),background:const Color(0xFFE7F8EF)),
             StatusPill(a.absentCount.toString()+' absent',tint:const Color(0xFFB63D3D),background:const Color(0xFFFFECEB)),
-            StatusPill(hourLabel(a.totalHours-a.totalOvertime)+'h regular · '+hourLabel(a.totalOvertime)+'h OT'),
+            StatusPill(a.daysLabel+' + '+hourLabel(a.totalOvertime)+'h OT'),
           ]),
           const SizedBox(height:11),
           AttendanceApprovalSummary(store:s,reportId:a.id,compact:true),

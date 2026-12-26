@@ -57,9 +57,9 @@ class _WorkPermitFieldState extends State<WorkPermitField>{
         const SizedBox(width:11),
         const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('Work Permit',style:TextStyle(color:cyNavy,fontSize:16,fontWeight:FontWeight.w900)),
-          Text('Required for every new attendance',style:TextStyle(color:cyMuted,fontSize:11)),
+          Text('Confirm the number before publishing',style:TextStyle(color:cyMuted,fontSize:11)),
         ])),
-        StatusPill(confirmed?'VERIFIED':'REQUIRED',
+        StatusPill(confirmed?'VERIFIED':'PHOTO',
           tint:confirmed?const Color(0xFF138457):cyOrange,
           background:confirmed?const Color(0xFFE7F8EF):cyOrangeSoft)
       ]),
@@ -141,7 +141,7 @@ class _WorkPermitFieldState extends State<WorkPermitField>{
           :Row(children:[Expanded(child:camera),const SizedBox(width:8),Expanded(child:gallery)]);
       }),
       const SizedBox(height:10),
-      const Text('On-device OCR · no manual code entry · scan must pass both recognition checks.',
+      const Text('If the number is unclear, switch to number entry.',
         style:TextStyle(color:cyMuted,fontSize:10,height:1.55)),
     ]));
   }

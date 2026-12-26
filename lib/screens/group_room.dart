@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:get/get.dart';
 import 'work_events_view.dart';
 import '../core/workforce_reactive.dart';
@@ -507,7 +508,7 @@ class _GroupRoomState extends State<GroupRoom>{
           child:Row(children:[
             const Icon(Icons.schedule_rounded,color:cyOrange,size:17),
             const SizedBox(width:7),
-            Expanded(child:Text(hourLabel(n.totalHours)+'h worked · '+
+            Expanded(child:Text(n.daysLabel+' + '+
               hourLabel(n.totalOvertime)+'h overtime',style:const TextStyle(
               color:cyNavy,fontSize:11,fontWeight:FontWeight.w900))),
           ])),
@@ -517,6 +518,7 @@ class _GroupRoomState extends State<GroupRoom>{
         Text('Published by '+s.person(n.authorId).name,
           style:const TextStyle(color:cyMuted,fontSize:10)),
         const SizedBox(height:10),
+        if(n.workplace.isNotEmpty)Text('Workplace · '+n.workplace),
         AttendanceApprovalSummary(store:s,reportId:n.id,compact:true),
         if(s.isAdmin&&widget.teamId!=null)Align(
           alignment:Alignment.centerRight,
@@ -563,7 +565,7 @@ class _GroupRoomState extends State<GroupRoom>{
           if(n.permit!=null)Padding(padding:const EdgeInsets.only(top:8),
             child:StatusPill('WORK PERMIT '+n.permit!.code,icon:Icons.verified_outlined)),
           const SizedBox(height:11),
-          InfoBanner(hourLabel(n.totalHours)+' hours worked · '+hourLabel(n.totalOvertime)+
+          InfoBanner(n.daysLabel+' + '+hourLabel(n.totalOvertime)+
             ' hours overtime across '+n.presentCount.toString()+' present members',
             icon:Icons.schedule_rounded,color:cyOrange),
           const SizedBox(height:12),
@@ -583,7 +585,7 @@ class _GroupRoomState extends State<GroupRoom>{
               Row(children:[
                 const Icon(Icons.access_time_rounded,color:cyOrange,size:16),
                 const SizedBox(width:7),
-                Text(hourLabel(n.hoursFor(entry.key))+' hours worked',
+                Text(n.hoursFor(entry.key)>=8?'1 day':hourLabel(n.hoursFor(entry.key))+' hours worked',
                   style:const TextStyle(color:cyNavy,fontWeight:FontWeight.w900,fontSize:11)),
                 const Spacer(),
                 if(entry.value&&n.hoursFor(entry.key)>=8)
@@ -802,8 +804,25 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   late final Map<String,bool?> status;
   late final Map<String,double> hours;
   late final Map<String,double> overtime;
+  final invalidOvertime=<String>{};
+  final overtimeFields=<String,TextEditingController>{};
+  void adjustOvertime(String id,double delta) {
+    final amount=((overtime[id]??0)+delta).clamp(0.0,16.0).toDouble();
+    setState((){
+      invalidOvertime.remove(id);
+      overtime[id]=amount;
+      overtimeFields[id]?.text=hourLabel(amount);
+    });
+  }
+  @override void dispose(){
+    for(final field in overtimeFields.values){field.dispose();}
+    super.dispose();
+  }
   PermitScan? permitScan;
-  String? workEventId,workedUnderCompany,reviewEngineerId;
+  String? workedUnderCompany,reviewEngineerId;
+  String permitNumber='',workplace='';
+  bool photoMode=false;
+  bool get permitReady=>photoMode?permitScan!=null:permitNumber.length==5;
   AttendanceRoutingOptions? routing;
   String? routingError;
   bool publishing=false;
@@ -813,6 +832,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:null};
     hours={for(final id in status.keys)id:0.0};
     overtime={for(final id in status.keys)id:0.0};
+    for(final id in status.keys){overtimeFields[id]=TextEditingController();}
     loadRouting();
   }
   Future<void> loadRouting()async{
@@ -825,12 +845,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         for(final id in options.permanentWorkerIds){
           if(status.containsKey(id)){status[id]=true;hours[id]=8.0;}
         }
+
       });
     }catch(e){if(mounted)setState(()=>routingError=e.toString());}
   }
   Future<void> publish()async{
     final scan=permitScan;
-    if(scan==null||publishing||status.isEmpty||status.values.any((v)=>v==null)||workedUnderCompany==null||reviewEngineerId==null)return;
+    if(invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty||status.values.any((v)=>v==null))return;
     final selectedDate=date;
     final selectedStatus={for(final e in status.entries)e.key:e.value!};
     final selectedHours=Map<String,double>.of(hours);
@@ -839,13 +860,14 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     PermitEvidence? evidence;
     bool saved=false;
     try {
-      evidence=await scan.persist();
+      evidence=photoMode ? await scan!.persist() : PermitEvidence(
+        code:permitNumber,imagePath:'',scannedAt:DateTime.now().toUtc().toIso8601String());
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workEventId:workEventId,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
+        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workplace:widget.store.isAdmin?workplace:null,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
-      if(!saved&&evidence!=null){
+      if(!saved&&evidence!=null&&evidence.imagePath.isNotEmpty){
         try{await File(evidence.imagePath).delete();}catch(_){}
       }
       if(mounted)toast(context,'Unable to publish: '+e.toString());
@@ -856,7 +878,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   String shiftDisplay(String id){
     if(status[id]==null)return 'Select attendance';
     if(status[id]==false)return 'Absent · 0 hours';
-    return hourLabel(hours[id]??0)+'h regular · '+hourLabel(overtime[id]??0)+'h overtime';
+    return (overtime[id]??0)>0?'1 day + '+hourLabel(overtime[id]!)+'h overtime':'1 day';
   }
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
@@ -884,7 +906,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           OutlinedButton.icon(onPressed:()async{
             final d=await showDatePicker(context:context,initialDate:date,
               firstDate:DateTime(2020),lastDate:DateTime(2100));
-            if(d!=null)setState((){date=d;workEventId=null;});
+            if(d!=null)setState((){date=d;});
           },style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
             side:const BorderSide(color:Colors.white38)),
             icon:const Icon(Icons.calendar_month_rounded),
@@ -892,30 +914,45 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         ])),
         const SizedBox(height:13),
         const SectionTitle('Worked under'),
+        if(widget.store.isAdmin)TextFormField(key:const Key('workplace'),enabled:!publishing,maxLength:250,
+          decoration:const InputDecoration(labelText:'Site, building or work area (optional)'),
+          onChanged:(v)=>workplace=v),
+        const SizedBox(height:10),
         DropdownButtonFormField<String>(key:const Key('worked_under_company'),isExpanded:true,
-          initialValue:workedUnderCompany,decoration:const InputDecoration(labelText:'Company *'),
-          items:options.companies.map((c)=>DropdownMenuItem(value:c,child:Text(c))).toList(),
-          onChanged:publishing?null:(v)=>setState(()=>workedUnderCompany=v)),
-        if(options.companies.isEmpty)const InfoBanner('Publish a Work Notice with a company for this team first.'),
-        const SizedBox(height:9),
+          initialValue:workedUnderCompany??'',decoration:const InputDecoration(labelText:'Company (optional)'),
+          items:[const DropdownMenuItem(value:'',child:Text('Cytech (default)')),
+            for(final c in options.companies)DropdownMenuItem(value:c,child:Text(c,overflow:TextOverflow.ellipsis))],
+          onChanged:publishing?null:(v)=>setState(()=>workedUnderCompany=v==''?null:v)),
+        const SizedBox(height:14),
         DropdownButtonFormField<String>(key:const Key('review_engineer'),isExpanded:true,
-          initialValue:reviewEngineerId,decoration:const InputDecoration(labelText:'Engineer *'),
-          items:options.engineers.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),
-          onChanged:publishing?null:(v)=>setState(()=>reviewEngineerId=v)),
-        if(options.engineers.isEmpty)const InfoBanner('Ask Admin to assign an engineer to the group.'),
-        const SizedBox(height:13),
-        if(widget.teamId!=null)DropdownButtonFormField<String>(
-          key:ValueKey('po-$workEventId'),
-          isExpanded:true,initialValue:workEventId??'',
-          decoration:const InputDecoration(labelText:'Work Event (PO)'),
-          items:[const DropdownMenuItem(value:'',child:Text('No Work Event')),
-            for(final event in widget.store.workEventsFor(widget.groupId,widget.teamId!)
-              .where((e)=>e.canLinkAttendance&&e.startDate.compareTo(dayKey(date))<=0))
-              DropdownMenuItem(value:event.id,child:Text(event.title,overflow:TextOverflow.ellipsis))],
-          onChanged:publishing?null:(v)=>setState(()=>workEventId=v==''?null:v)),
-        if(widget.teamId!=null)const SizedBox(height:9),
-        WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
-          onChanged:(scan)=>setState(()=>permitScan=scan)),
+          initialValue:reviewEngineerId??'',decoration:const InputDecoration(labelText:'Engineer (optional)'),
+          items:[const DropdownMenuItem(value:'',child:Text('No engineer')),
+            for(final e in options.engineers.entries)DropdownMenuItem(value:e.key,child:Text(e.value,overflow:TextOverflow.ellipsis))],
+          onChanged:publishing?null:(v)=>setState(()=>reviewEngineerId=v==''?null:v)),
+        const SizedBox(height:10),
+        InfoBanner(reviewEngineerId==null?'Publish under Cytech without approval.':
+          'Send to ${options.engineers[reviewEngineerId]} for approval.'),
+        const SectionTitle('Work permit'),
+        SegmentedButton<bool>(
+          segments:const [
+            ButtonSegment(value:false,label:Text('Number')),
+            ButtonSegment(value:true,label:Text('Photo')),
+          ],
+          selected:{photoMode},
+          onSelectionChanged:publishing?null:(v)=>setState((){
+            photoMode=v.first;
+            permitScan=null;
+          })),
+        const SizedBox(height:12),
+        if(photoMode)
+          WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
+            onChanged:(scan)=>setState(()=>permitScan=scan))
+        else
+          TextFormField(key:const Key('permit_number'),initialValue:permitNumber,
+            enabled:!publishing,maxLength:5,keyboardType:TextInputType.number,
+            inputFormatters:[FilteringTextInputFormatter.digitsOnly],
+            decoration:const InputDecoration(labelText:'Five-digit permit number',hintText:'01234'),
+            onChanged:(v)=>setState(()=>permitNumber=v)),
         const SizedBox(height:13),
         Row(children:[
           Expanded(child:CyCard(child:Column(children:[
@@ -951,45 +988,42 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                 style:ButtonStyle(visualDensity:VisualDensity.compact,
                   padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:6))),
                 segments:const [
-                  ButtonSegment(value:true,label:Text('P',style:TextStyle(fontSize:11))),
-                  ButtonSegment(value:false,label:Text('A',style:TextStyle(fontSize:11)))
+                  ButtonSegment(value:true,label:Text('Present',style:TextStyle(fontSize:11))),
+                  ButtonSegment(value:false,label:Text('Absent',style:TextStyle(fontSize:11)))
                 ],emptySelectionAllowed:true,selected:status[id]==null?<bool>{}:{status[id]!},
                 onSelectionChanged:publishing?null:(v)=>setState((){
                   status[id]=v.isEmpty?null:v.first;
                   hours[id]=status[id]==true?8.0:0.0;overtime[id]=0.0;
+                  overtimeFields[id]?.clear();invalidOvertime.remove(id);
                 })),
             ]),
             if(status[id]??false)...[
               const Divider(height:21),
-              Row(children:[
-                const Icon(Icons.schedule_rounded,color:cyOrange,size:17),
-                const SizedBox(width:7),
-                const Expanded(child:Text('REGULAR HOURS',style:TextStyle(
-                  color:cyMuted,fontSize:10,fontWeight:FontWeight.w900))),
-                IconButton(key:Key('hours_minus_'+id),
-                  onPressed:publishing?null:()=>setState((){hours[id]=((hours[id]??0)-.5).clamp(0.0,8.0).toDouble();if(hours[id]!=8)overtime[id]=0;}),
-                  visualDensity:VisualDensity.compact,
-                  icon:const Icon(Icons.remove_circle_outline_rounded,color:cyOrange)),
-                Text(hourLabel(hours[id]??8)+' h',key:Key('hours_value_'+id),
-                  style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
-                IconButton(key:Key('hours_plus_'+id),
-                  onPressed:publishing?null:()=>setState(()=>hours[id]=((hours[id]??0)+.5).clamp(0.0,8.0).toDouble()),
-                  visualDensity:VisualDensity.compact,
-                  icon:const Icon(Icons.add_circle_rounded,color:cyOrange)),
-              ]),
               Row(children:[
                 const Icon(Icons.more_time_rounded,color:cyOrange,size:17),
                 const SizedBox(width:7),
                 const Expanded(child:Text('OVERTIME HOURS',style:TextStyle(
                   color:cyMuted,fontSize:10,fontWeight:FontWeight.w900))),
                 IconButton(key:Key('overtime_minus_'+id),
-                  onPressed:publishing||hours[id]!=8?null:()=>setState(()=>overtime[id]=((overtime[id]??0)-.5).clamp(0.0,16.0).toDouble()),
+                  onPressed:publishing?null:()=>adjustOvertime(id,-0.5),
                   visualDensity:VisualDensity.compact,
                   icon:const Icon(Icons.remove_circle_outline_rounded,color:cyOrange)),
-                Text(hourLabel(overtime[id]??0)+' h',key:Key('overtime_value_'+id),
-                  style:const TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
+                SizedBox(width:62,child:TextField(
+                  key:Key('overtime_value_'+id),controller:overtimeFields[id],
+                  enabled:!publishing,textAlign:TextAlign.center,
+                  keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                  decoration:const InputDecoration(hintText:'0',isDense:true,contentPadding:EdgeInsets.symmetric(vertical:10)),
+                  onChanged:(v)=>setState((){
+                    final h=v.trim().isEmpty?0.0:double.tryParse(v.trim());
+                    if(h==null||!h.isFinite||h<0||h>16||h*2%1!=0){
+                      invalidOvertime.add(id);
+                    }else{
+                      invalidOvertime.remove(id);
+                      overtime[id]=h;
+                    }
+                  }))),
                 IconButton(key:Key('overtime_plus_'+id),
-                  onPressed:publishing||hours[id]!=8?null:()=>setState(()=>overtime[id]=((overtime[id]??0)+.5).clamp(0.0,16.0).toDouble()),
+                  onPressed:publishing?null:()=>adjustOvertime(id,0.5),
                   visualDensity:VisualDensity.compact,
                   icon:const Icon(Icons.add_circle_rounded,color:cyOrange)),
               ]),
@@ -998,23 +1032,22 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                 child:Row(children:[
                   const Icon(Icons.verified_rounded,color:cyOrange,size:14),
                   const SizedBox(width:6),
-                  Text(shiftDisplay(id),style:const TextStyle(
-                    color:cyOrange,fontSize:10,fontWeight:FontWeight.w900)),
+                  Expanded(child:Text(invalidOvertime.contains(id)?'Use 0–16 hours in half-hour steps.':shiftDisplay(id),style:const TextStyle(
+                    color:cyOrange,fontSize:10,fontWeight:FontWeight.w900))),
                 ])),
             ]else if(status[id]==false)const Padding(padding:EdgeInsets.only(top:8),
               child:StatusPill('ABSENT · 0 HOURS',
                 tint:Color(0xFFB63D3D),background:Color(0xFFFFECEB))),
           ]))),
         const SizedBox(height:12),
-        const InfoBanner('Permanent workers are initially present; choose attendance for everyone else. Enter regular hours (up to 8) and overtime (up to 16) separately. '
-          'Publishing saves current worker wage rates and OT policy for historical payroll.',color:cyOrange),
+        const InfoBanner('Present counts as one day. Add overtime in half-hour steps.',color:cyOrange),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
-          onPressed:status.isEmpty||unselected>0||permitScan==null||publishing||workedUnderCompany==null||reviewEngineerId==null?null:publish,
+          onPressed:invalidOvertime.isNotEmpty||status.isEmpty||unselected>0||!permitReady||publishing?null:publish,
           icon:const Icon(Icons.campaign_rounded),
-          label:Text(publishing?'SAVING ATTENDANCE…':permitScan==null?'VERIFY WORK PERMIT FIRST':'PUBLISH OFFICIAL NOTICE')))),
+          label:Text(publishing?'SAVING ATTENDANCE…':invalidOvertime.isNotEmpty?'Check overtime':!permitReady?(photoMode?'Confirm the permit photo':'Enter 5 permit digits'):unselected>0?'Select status for $unselected more':reviewEngineerId==null?'Publish under Cytech':'Send for approval')))),
     ])));
   }
 }

@@ -81,7 +81,7 @@ class TeamWorkEventsController extends GetxController {
       throw ArgumentError('End date cannot be before start.');
     if(selectedWorkers.isEmpty||selectedWorkers.any((id)=>!workers.contains(id)))
       throw ArgumentError('Select at least one assigned Team worker.');
-    final target=int.tryParse(poCount.text.trim());
+    final target=poCount.text.trim().isEmpty?selectedWorkers.length:int.tryParse(poCount.text.trim());
     if(target==null||target<1||target>selectedWorkers.length)throw ArgumentError('PO manpower must be between 1 and the number of selected workers.');
     busy.value=true;
     try{
@@ -230,7 +230,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
       TextField(controller:controller.title,maxLength:160,
         decoration:const InputDecoration(labelText:'Work event title *')),
       TextField(controller:controller.poCount,keyboardType:TextInputType.number,
-        decoration:const InputDecoration(labelText:'PO manpower required *',helperText:'Completes automatically on approved attendance')),
+        decoration:const InputDecoration(labelText:'Worker target (optional)',helperText:'Leave blank to use all selected workers')),
       const SizedBox(height:9),
       const SizedBox(height:11),
       Row(children:[

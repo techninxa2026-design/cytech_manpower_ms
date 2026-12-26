@@ -11,6 +11,9 @@ class AttendanceApprovalSummary extends StatelessWidget {
     final report=store.attendanceById(reportId);
     if(report==null)return const SizedBox.shrink();
     final current=store.isCurrentAttendance(report);
+    if(current && report.isCytech) {
+      return const StatusPill('CYTECH · PUBLISHED',tint:Color(0xFF138457),background:Color(0xFFEAF8F0));
+    }
     final engineers=store.assignedEngineers(report);
     final eligible=engineers.where((id)=>id!=report.authorId).toList();
     final pending=eligible.where((id)=>!report.approvals.containsKey(id)).toList();

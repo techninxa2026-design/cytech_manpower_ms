@@ -48,7 +48,7 @@ class DailyAttendancePdf {
     if(includePermits){
       for(final a in rows){
         final proof=a.permit;
-        if(proof==null||!proof.isValid)continue;
+        if(proof==null||proof.imagePath.isEmpty||!proof.isValid)continue;
         try{
           final bytes=await File(proof.imagePath).readAsBytes();
           final decoded=img.decodeImage(bytes);
@@ -80,7 +80,7 @@ class DailyAttendancePdf {
         ])));
     final present=rows.fold<int>(0,(s,a)=>s+a.presentCount);
     final absent=rows.fold<int>(0,(s,a)=>s+a.absentCount);
-    final hours=rows.fold<double>(0,(s,a)=>s+a.totalHours);
+    final days=rows.fold<int>(0,(s,a)=>s+a.fullDays);
     final ot=rows.fold<double>(0,(s,a)=>s+a.totalOvertime);
     doc.addPage(pw.MultiPage(pageFormat:PdfPageFormat.a4,
       margin:const pw.EdgeInsets.all(34),maxPages:1000,
@@ -99,7 +99,7 @@ class DailyAttendancePdf {
         pw.Container(decoration:pw.BoxDecoration(color:navy,borderRadius:pw.BorderRadius.circular(8)),
           child:pw.Row(children:[
             stat(rows.length.toString(),'GROUPS'),stat(present.toString(),'PRESENT*'),
-            stat(absent.toString(),'ABSENT*'),stat(hourLabel(hours)+'h','WORKED'),stat(hourLabel(ot)+'h','OVERTIME'),
+            stat(absent.toString(),'ABSENT*'),stat(days.toString(),'DAYS'),stat(hourLabel(ot)+'h','OVERTIME'),
           ])),
         pw.SizedBox(height:7),
         pw.Text('*Counts are worker-group entries, not unique people. Latest report per group/date only.',style:small),
@@ -108,13 +108,14 @@ class DailyAttendancePdf {
           pw.Text(groupName(store,a),style:pw.TextStyle(color:navy,fontSize:15,fontWeight:pw.FontWeight.bold)),
           pw.SizedBox(height:5),
           pw.Text('Published by '+store.person(a.authorId).name+' | '+_time(a.createdAt),style:small),
+          if(a.workplace.isNotEmpty)pw.Text('Workplace · '+a.workplace,style:body),
           pw.Text('Work Permit: '+(a.permit?.code??'Legacy - not recorded')+
-            (a.permit==null?'':!includePermits?' (photo excluded by selection)':
+            (a.permit==null?'':a.permit!.imagePath.isEmpty?' (number only)':!includePermits?' (photo excluded by selection)':
               permits.containsKey(a.id)?' (photo in appendix)':' (photo unavailable or unreadable)'),style:body),
           pw.SizedBox(height:5),
-          pw.Text(a.approvals.isEmpty?'Engineer approval: NOT YET APPROVED':
+          pw.Text(a.isCytech?'Published under Cytech':a.approvals.isEmpty?'Engineer approval: NOT YET APPROVED':
             'Engineer approval: ENGINEER APPROVED',style:pw.TextStyle(
-              color:approvalColor(a.approvals.isNotEmpty),fontSize:11,fontWeight:pw.FontWeight.bold)),
+              color:approvalColor(a.isCytech||a.approvals.isNotEmpty),fontSize:11,fontWeight:pw.FontWeight.bold)),
           for(final approval in a.approvals.values)
             pw.Text(approval.engineerName+' | '+_time(approval.approvedAt),style:small),
           pw.Text('Pending assigned engineers: '+(
@@ -124,11 +125,11 @@ class DailyAttendancePdf {
               .map((id)=>store.person(id).name).join(', ')),style:small),
           pw.SizedBox(height:9),
           pw.TableHelper.fromTextArray(
-            headers:['No.','Worker','Status','Regular (h)','OT (h)','Total (h)'],
+            headers:['No.','Worker','Status','Work','OT (h)'],
             data:a.present.entries.toList().asMap().entries.map((e){
               final id=e.value.key,h=a.hoursFor(id),o=a.overtimeFor(id);
               return [(e.key+1).toString(),store.person(id).name+'\n@'+store.person(id).username,
-                e.value.value?'Present':'Absent',hourLabel(h-o),hourLabel(o),hourLabel(h)];
+                e.value.value?'Present':'Absent',h>=8?"1 day":hourLabel(h)+" h",hourLabel(o)];
             }).toList(),
             headerDecoration:pw.BoxDecoration(color:navy),
             headerStyle:pw.TextStyle(color:PdfColors.white,fontSize:9,fontWeight:pw.FontWeight.bold),
@@ -139,8 +140,7 @@ class DailyAttendancePdf {
           ),
           pw.SizedBox(height:7),
           pw.Text('Present: '+a.presentCount.toString()+'  |  Absent: '+a.absentCount.toString()+
-            '  |  Regular: '+hourLabel(a.totalHours-a.totalOvertime)+'h  |  OT: '+
-            hourLabel(a.totalOvertime)+'h  |  Total: '+hourLabel(a.totalHours)+'h',style:bold),
+            '  |  '+a.daysLabel+' + '+hourLabel(a.totalOvertime)+'h OT',style:bold),
           pw.Divider(color:PdfColors.grey300),
         ],
         pw.SizedBox(height:12),
