@@ -101,6 +101,12 @@ class EngineerApproval {
   Map<String,dynamic> toJson()=>{'engineerId':engineerId,'engineerName':engineerName,
     'approvedAt':approvedAt};
 }
+class AttendanceAlreadyPublished implements Exception {
+  AttendanceAlreadyPublished(DateTime date):workDate=dayKey(date);
+  final String workDate;
+  @override String toString()=>'Attendance has already been published for this group on $workDate. Choose another work date.';
+}
+
 class AttendanceRoutingOptions {
   const AttendanceRoutingOptions(this.companies,this.engineers,this.permanentWorkerIds,{this.workerIds});
   final List<String>? workerIds;
@@ -787,11 +793,22 @@ class AppStore extends ChangeNotifier {
     final permanent=teams.where((t)=>t.id==teamId).expand((t)=>t.permanentMemberIds).where(ids.contains).toSet().toList();
     return AttendanceRoutingOptions(companies,engineers,permanent,workerIds:ids.toList());
   }
+  bool _publishedOn(String groupId,DateTime date){
+    final day=dayKey(date);
+    return attendance.any((a)=>a.groupId==groupId&&a.date==day&&a.isSuperseded!=true);
+  }
+
+  Future<bool> attendancePublished(String groupId,String? teamId,DateTime date)async{
+    if(!signedIn||!canPublishTeam(group(groupId),teamId))throw StateError('Only a supervisor or admin can publish attendance.');
+    return _publishedOn(groupId,date);
+  }
+
   Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
     {Map<String,double>? hours,Map<String,double>? overtimeHours,PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
     if(!signedIn)throw StateError('Sign in first');
     final g=group(groupId);
     if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can publish');
+    if(_publishedOn(groupId,date))throw AttendanceAlreadyPublished(date);
     if(!isAdmin&&(workplace?.trim().isNotEmpty??false))throw StateError('Only Admin can enter a workplace.');
     if(status.isEmpty)throw ArgumentError('Select attendance members');
     if(permit==null||!permit.isValid)throw StateError('Enter the permit number or scan a photo');
@@ -820,6 +837,8 @@ class AppStore extends ChangeNotifier {
     if(workEventId!=null&&!workEvents.any((e)=>e.id==workEventId&&e.groupId==groupId&&e.teamId==teamId&&
       e.canLinkAttendance&&e.startDate.compareTo(dayKey(date))<=0&&dayKey(date).compareTo(dayKey(DateTime.now()))<=0))
       throw ArgumentError('Choose an active Work Event on the attendance date.');
+    // A concurrent submission can finish while the routing options are loading.
+    if(_publishedOn(groupId,date))throw AttendanceAlreadyPublished(date);
     final now=DateTime.now().toIso8601String(),id=newId();
     final report=AttendanceReport(id:id,groupId:groupId,teamId:teamId,workEventId:workEventId,date:dayKey(date),
       authorId:currentUserId,createdAt:now,present:Map.of(status),

@@ -832,9 +832,32 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   AttendanceRoutingOptions? routing;
   String? routingError;
   bool publishing=false;
+  bool checkingDay=false,dayTaken=false;
+  int dayCheck=0;
+
+  Future<void> checkDay(DateTime next)async{
+    final request=++dayCheck;
+    setState((){date=next;dayTaken=false;checkingDay=true;});
+    bool taken=false;
+    try{
+      taken=await widget.store.attendancePublished(widget.groupId,widget.teamId,next);
+    }catch(_){
+      // A temporary preview failure is safe. The server checks again during publication.
+    }
+    if(mounted&&request==dayCheck)setState((){dayTaken=taken;checkingDay=false;});
+  }
+
+  Future<void> chooseDay()async{
+    if(publishing)return;
+    final chosen=await showDatePicker(context:context,initialDate:date,
+      firstDate:DateTime(2020),lastDate:DateTime(2100));
+    if(mounted&&chosen!=null&&!publishing)await checkDay(chosen);
+  }
+
   @override void initState(){
     super.initState();
     loadRouting();
+    checkDay(date);
   }
   Future<void> loadRouting()async{
     setState(()=>routingError=null);
@@ -864,7 +887,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   Future<void> publish()async{
     final scan=permitScan;
     final production=widget.store is ProductionAppStore;
-    if(invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty)return;
+    if(checkingDay||dayTaken||invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty)return;
     final selectedDate=date;
     final selectedStatus=Map<String,bool>.of(status);
     final selectedHours=Map<String,double>.of(hours);
@@ -883,7 +906,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       if(!saved&&evidence!=null&&evidence.imagePath.isNotEmpty){
         try{await File(evidence.imagePath).delete();}catch(_){}
       }
-      if(mounted)toast(context,'Unable to publish: '+e.toString());
+      if(mounted){
+        if(e is AttendanceAlreadyPublished){
+          setState(()=>dayTaken=true);
+        }else{
+          toast(context,'Unable to publish: '+e.toString());
+        }
+      }
     }finally{
       if(saved&&production&&evidence!=null&&evidence.imagePath.isNotEmpty){
         try{await File(evidence.imagePath).delete();}catch(_){}
@@ -918,11 +947,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           const SizedBox(height:5),
           Text(g.name,style:const TextStyle(color:Color(0xFFBDCEDB),fontSize:12)),
           const SizedBox(height:15),
-          OutlinedButton.icon(onPressed:()async{
-            final d=await showDatePicker(context:context,initialDate:date,
-              firstDate:DateTime(2020),lastDate:DateTime(2100));
-            if(d!=null)setState((){date=d;});
-          },style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
+          OutlinedButton.icon(key:const Key('attendance_date'),onPressed:publishing?null:chooseDay,
+            style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
             side:const BorderSide(color:Colors.white38)),
             icon:const Icon(Icons.calendar_month_rounded),
             label:Text(dayKey(date)+'  ·  CHANGE DATE')),
@@ -1034,11 +1060,18 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         const InfoBanner('Present counts as one day. Add overtime in half-hour steps.',color:cyOrange),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
-        child:SizedBox(width:double.infinity,child:FilledButton.icon(
+        child:dayTaken?Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Semantics(liveRegion:true,child:InfoBanner(AttendanceAlreadyPublished(date).toString(),
+            key:const Key('attendance_duplicate'),icon:Icons.error_outline,color:const Color(0xFFAD2626))),
+          const SizedBox(height:8),
+          FilledButton.icon(key:const Key('attendance_choose_another_day'),
+            onPressed:publishing?null:chooseDay,icon:const Icon(Icons.calendar_month_outlined),
+            label:const Text('Change work date')),
+        ]):SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
-          onPressed:invalidOvertime.isNotEmpty||status.isEmpty||!permitReady||publishing?null:publish,
+          onPressed:checkingDay||invalidOvertime.isNotEmpty||status.isEmpty||!permitReady||publishing?null:publish,
           icon:const Icon(Icons.campaign_rounded),
-          label:Text(publishing?'SAVING ATTENDANCE…':scanning?'Reading permit…':
+          label:Text(publishing?'SAVING ATTENDANCE…':checkingDay?'Checking work date…':scanning?'Reading permit…':
             invalidOvertime.isNotEmpty?'Check overtime':!permitReady?'Enter 5 permit digits':
             reviewEngineerId==null?'Publish under Cytech':'Send for approval')))),
     ])));

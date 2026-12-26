@@ -398,6 +398,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     late final T result;
     try {
       result = await work();
+    } on AttendanceAlreadyPublished {
+      // The editor shows this conflict beside the date action.
+      rethrow;
     } catch(e) {
       storageError='Server did not save changes: $e';
       notifyListeners();
@@ -528,6 +531,14 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       List<String>.from(data['permanentWorkerIds'] as List),
       workerIds:data['workerIds']==null?null:List<String>.from(data['workerIds'] as List));
   }
+  @override Future<bool> attendancePublished(String groupId,String? teamId,DateTime date)async{
+    final path=Uri(path:'/attendance/published',queryParameters:{
+      'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
+    });
+    final result=await api.request('GET',path.toString()) as Map;
+    return result['published'] as bool;
+  }
+
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
       {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
     if (permit==null || !permit.isValid) {
@@ -542,10 +553,19 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       return {'personId':entry.key,'present':entry.value,'hours':regular+extra,
         if(overtimeHours!=null)'regularHours':regular,if(overtimeHours!=null)'overtimeHours':extra};
     }).toList();
-    await _submit(() => api.multipartRequest('POST','/attendance/publish', {
-      'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-      if(workplace!=null)'workplace':workplace.trim(),'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workedUnderCompany!=null)'workedUnderCompany':workedUnderCompany,if(reviewEngineerId!=null)'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
-    },files:{if(permit.imagePath.isNotEmpty)'permit':permit.imagePath}));
+    await _submit(() async {
+      try {
+        await api.multipartRequest('POST','/attendance/publish',{
+          'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
+          if(workplace!=null)'workplace':workplace.trim(),'confirmedCode':permit.code,
+          'linesJson':jsonEncode(members),if(workedUnderCompany!=null)'workedUnderCompany':workedUnderCompany,
+          if(reviewEngineerId!=null)'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
+        },files:{if(permit.imagePath.isNotEmpty)'permit':permit.imagePath});
+      } on ManpowerApiException catch(error){
+        if(error.status==409)throw AttendanceAlreadyPublished(date);
+        rethrow;
+      }
+    });
   }
   @override void sendComplaint(String groupId,String text,{String? teamId}) =>
       _background(() => api.request('POST','/groups/$groupId/complaints',
