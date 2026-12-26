@@ -1199,10 +1199,20 @@ void main(){
     await tester.tap(find.byKey(const Key('dock_5')));await tester.pumpAndSettle();
     expect(find.text('Approvals'),findsWidgets);
     expect(find.byKey(const Key('approval_pending_tab')),findsOneWidget);
-    expect(find.byKey(const Key('approval_download')),findsOneWidget);
+    final approvalsScroll=find.descendant(of:find.byKey(const Key('engineer_approval_list')),
+      matching:find.byType(Scrollable)).first;
+    final download=find.byKey(const Key('approval_download'));
+    await tester.scrollUntilVisible(download,150,scrollable:approvalsScroll);
+    await tester.pumpAndSettle();
+    expect(download,findsOneWidget);
+    await tester.tap(download);await tester.pumpAndSettle();
+    final page=find.byType(AttendanceDownloadPage);
+    expect(tester.widget<AttendanceDownloadPage>(page).engineerApproved,isFalse);
+    expect(find.byKey(const Key('report_range')),findsOneWidget);
+    await tester.tap(find.descendant(of:page,matching:find.byIcon(Icons.arrow_back_ios_new_rounded)).first);
+    await tester.pumpAndSettle();
     final review=find.byKey(ValueKey('engineer_review_'+report.id));
-    await tester.scrollUntilVisible(review,180,scrollable:find.descendant(
-      of:find.byKey(const Key('engineer_approval_list')),matching:find.byType(Scrollable)).first);
+    await tester.scrollUntilVisible(review,180,scrollable:approvalsScroll);
     await tester.pumpAndSettle();
     await tester.tap(review);await tester.pumpAndSettle();
     expect(find.byType(AttendanceRecordDetail),findsOneWidget);
