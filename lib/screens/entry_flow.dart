@@ -15,7 +15,8 @@ class _EntryFlowState extends State<EntryFlow>{
   final username=TextEditingController();
   final password=TextEditingController();
   final fullName=TextEditingController();
-  final authFormKey=GlobalKey<FormState>();
+  final loginFormKey=GlobalKey<FormState>();
+  final registrationFormKey=GlobalKey<FormState>();
   bool submitting=false;
   bool showPassword=false;
   static final _handlePattern=RegExp(r'^[a-z0-9_.-]{3,60}$');
@@ -49,12 +50,18 @@ class _EntryFlowState extends State<EntryFlow>{
     // A new account must start with a deliberately chosen username.
     username.clear();
     password.clear();
-    setState(()=>step='register');
+    ScaffoldMessenger.of(context).clearSnackBars();
+    setState((){step='register';showPassword=false;});
+  }
+  void _openLogin(){
+    ScaffoldMessenger.of(context).clearSnackBars();
+    setState((){step='login';showPassword=false;});
   }
   Future<void> _submitAuth(bool register)async{
     if(submitting)return;
     if(widget.store is ProductionAppStore){
-      if(!(authFormKey.currentState?.validate()??false))return;
+      final formKey=register?registrationFormKey:loginFormKey;
+      if(!(formKey.currentState?.validate()??false))return;
       FocusManager.instance.primaryFocus?.unfocus();
       setState(()=>submitting=true);
       try{
@@ -63,15 +70,18 @@ class _EntryFlowState extends State<EntryFlow>{
           name:fullName.text,requestedRole:requestedRole,registering:register);
         if(register && mounted){
           password.clear();
-          setState(()=>step='login');
-          toast(context,message??'Account request sent. You can sign in after an administrator assigns your access.');
+          _openLogin();
+          toast(context,(message??'').trim().isEmpty?
+            'Account request sent. You can sign in after an administrator assigns your access.':message!.trim());
         }
       }catch(e){
         final String message;
         if(e is ManpowerApiException){
           message=e.status==409 && register
             ? '“${username.text.trim()}” is already registered. Sign in or choose a different username.'
-            : e.message;
+            : e.message.trim().isNotEmpty?e.message.trim()
+            : register?'Could not create your account. Check your details and try again.'
+            :'Could not sign in. Check your username and password.';
         }else{
           message='Unable to connect to Cytech. Check your connection and try again.';
         }
@@ -161,7 +171,7 @@ class _EntryFlowState extends State<EntryFlow>{
           SizedBox(width:double.infinity,child:OutlinedButton(
             style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
               side:const BorderSide(color:Colors.white30)),
-            onPressed:()=>setState(()=>step='login'),child:const Text('I ALREADY HAVE AN ACCOUNT'))),
+            onPressed:_openLogin,child:const Text('I ALREADY HAVE AN ACCOUNT'))),
         ])),
       )))));
   Widget _auth(bool register)=>Scaffold(body:SafeArea(child:LayoutBuilder(
@@ -172,7 +182,7 @@ class _EntryFlowState extends State<EntryFlow>{
         keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
         padding:EdgeInsets.fromLTRB(horizontal,compact?12:22,horizontal,24),
         child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:500),
-          child:Form(key:authFormKey,child:AutofillGroup(child:Column(
+          child:Form(key:register?registrationFormKey:loginFormKey,child:AutofillGroup(child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[
               IconButton(onPressed:()=>setState(()=>step='splash'),
                 icon:const Icon(Icons.arrow_back_ios_new_rounded,size:19),
@@ -272,7 +282,7 @@ class _EntryFlowState extends State<EntryFlow>{
                   Text(register?'Already a member?':'New to Cytech?',
                     style:const TextStyle(color:cyMuted,fontSize:12)),
                   TextButton(onPressed:submitting?null:register
-                    ?()=>setState(()=>step='login')
+                    ?_openLogin
                     :_openRegistration,
                     child:Text(register?'Sign in':'Register'))
                 ])),
