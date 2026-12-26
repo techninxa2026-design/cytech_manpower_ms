@@ -207,6 +207,7 @@ class AttendanceRecordDetail extends StatelessWidget{
             fontSize:21,fontWeight:FontWeight.w900)),
           const SizedBox(height:7),
           Text('Attendance date: '+a.date,style:const TextStyle(color:Colors.white70,fontSize:12)),
+          if(a.workplace.isNotEmpty)Text(a.workplace,style:const TextStyle(color:Colors.white)),
           if(a.workedUnderCompany.isNotEmpty)Text('Worked under: '+a.workedUnderCompany+' · '+a.reviewEngineerName,style:const TextStyle(color:Colors.white70,fontSize:12)),
           Text('Published by '+(a.publisherName.isNotEmpty?a.publisherName:store.person(a.authorId).name),style:const TextStyle(
             color:Colors.white70,fontSize:11)),

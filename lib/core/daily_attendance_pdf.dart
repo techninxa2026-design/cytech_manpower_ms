@@ -108,6 +108,7 @@ class DailyAttendancePdf {
           pw.Text(groupName(store,a),style:pw.TextStyle(color:navy,fontSize:15,fontWeight:pw.FontWeight.bold)),
           pw.SizedBox(height:5),
           pw.Text('Published by '+store.person(a.authorId).name+' | '+_time(a.createdAt),style:small),
+          if(a.workplace.isNotEmpty)pw.Text('Workplace · '+a.workplace,style:body),
           pw.Text('Work Permit: '+(a.permit?.code??'Legacy - not recorded')+
             (a.permit==null?'':a.permit!.imagePath.isEmpty?' (number only)':!includePermits?' (photo excluded by selection)':
               permits.containsKey(a.id)?' (photo in appendix)':' (photo unavailable or unreadable)'),style:body),

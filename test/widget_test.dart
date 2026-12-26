@@ -858,6 +858,20 @@ void main(){
       permit:evidence),throwsStateError);
   });
 
+  test('team leader can publish only inside the assigned team',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveTeam(id:'qa-lead',name:'Crew',description:'',members:['rafi'],leaderId:'rafi');
+      store.saveTeam(id:'qa-other',name:'Other crew',description:'',members:['rafi']);
+      store.saveGroupTeams('group-1',[
+        GroupTeamAssignment(teamId:'qa-lead',role:'member',assignedOn:'2026-12-20'),
+        GroupTeamAssignment(teamId:'qa-other',role:'member',assignedOn:'2026-12-20')]);
+      store.demoAs('rafi');
+      expect(store.canPublishTeam(store.group('group-1'),'qa-lead'),isTrue);
+      expect(store.canPublishTeam(store.group('group-1'),'qa-other'),isFalse);
+    }finally{store.dispose();}
+  });
+
   test('company only and default publish to Cytech with typed number and overtime',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
@@ -865,9 +879,10 @@ void main(){
       final routes=await store.attendanceRouting('group-1',null);
       for(final company in <String?>[null,routes.companies.first]){
         await store.postAttendance('group-1',DateTime.now(),{'fahim':true},
-          workedUnderCompany:company,permit:proof,hours:{'fahim':8},overtimeHours:{'fahim':2.5});
+          workplace:'Plant B',workedUnderCompany:company,permit:proof,hours:{'fahim':8},overtimeHours:{'fahim':2.5});
         final report=store.attendance.first;
         expect(report.isCytech,isTrue);
+        expect(AttendanceReport.fromJson(report.toJson()).workplace,'Plant B');
         expect(report.daysLabel,'1 day');
         expect(report.totalOvertime,2.5);
         expect(report.totalHours,10.5);

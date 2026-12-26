@@ -426,20 +426,20 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
 
   Future<void> saveTeamRemote({String? id, required String name,
       required String description, required List<String> members,
-      List<String>? permanentMembers,String? permanentEngineerId}) async {
+      List<String>? permanentMembers,String? permanentEngineerId,String? leaderId}) async {
     await _submit(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'permanentEngineerId':permanentEngineerId,
+      'leaderId':leaderId,'leaderProvided':true,'permanentEngineerId':permanentEngineerId,
     }));
   }
   @override void saveTeam({String? id, required String name,
       required String description, required List<String> members,
-      List<String>? permanentMembers,String? permanentEngineerId}) {
+      List<String>? permanentMembers,String? permanentEngineerId,String? leaderId}) {
     _background(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'permanentEngineerId':permanentEngineerId,
+      'leaderId':leaderId,'leaderProvided':true,'permanentEngineerId':permanentEngineerId,
     }));
   }
   Future<void> deleteTeamRemote(String id) async =>
@@ -505,7 +505,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       List<String>.from(data['permanentWorkerIds'] as List));
   }
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
-      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId}) async {
+      {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
     if (permit==null || !permit.isValid) {
       throw StateError('A verified Work Permit is required.');
     }
@@ -520,7 +520,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     }).toList();
     await _submit(() => api.multipartRequest('POST','/attendance/publish', {
       'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-      'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workedUnderCompany!=null)'workedUnderCompany':workedUnderCompany,if(reviewEngineerId!=null)'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
+      if(workplace!=null)'workplace':workplace.trim(),'confirmedCode':permit.code,'linesJson':jsonEncode(members),if(workedUnderCompany!=null)'workedUnderCompany':workedUnderCompany,if(reviewEngineerId!=null)'reviewEngineerId':reviewEngineerId,if(workEventId!=null)'workEventId':workEventId
     },files:{if(permit.imagePath.isNotEmpty)'permit':permit.imagePath}));
   }
   @override void sendComplaint(String groupId,String text,{String? teamId}) =>
