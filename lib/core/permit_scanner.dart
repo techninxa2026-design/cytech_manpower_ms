@@ -17,6 +17,12 @@ class PermitScanException implements Exception {
 
 class PermitScan {
   const PermitScan._(this.code,this.photo,this.numberPreview,this.scannedAt);
+  factory PermitScan.fromServer(String code,Uint8List bytes) {
+    if(!RegExp(r'^[0-9]{5}$').hasMatch(code)||bytes.isEmpty) {
+      throw const PermitScanException('Could not read a five-digit permit number.');
+    }
+    return PermitScan._(code,bytes,Uint8List(0),DateTime.now().toUtc().toIso8601String());
+  }
   final String code, scannedAt;
   final Uint8List photo,numberPreview;
   /// Write the normalized full-page scan before the attendance record is saved.

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'attendance_download.dart';
 import 'package:get/get.dart';
 import 'work_events_view.dart';
 import '../core/workforce_reactive.dart';
@@ -469,6 +469,12 @@ class _GroupRoomState extends State<GroupRoom>{
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           onPressed:()=>navigate(AttendanceEditor(store:widget.store,groupId:g.id,teamId:widget.teamId)),
           icon:const Icon(Icons.add_rounded),label:const Text('PUBLISH ATTENDANCE NOTICE')))),
+      if(widget.store.canPublishTeam(g,widget.teamId)||widget.store.canReviewGroup(g.id))
+        Padding(padding:const EdgeInsets.only(top:10),child:OutlinedButton.icon(
+          key:const Key('team_download_attendance'),
+          onPressed:()=>navigate(AttendanceDownloadPage(store:widget.store,groupId:g.id,
+            teamId:widget.teamId,initialDay:notices.firstOrNull?.date)),
+          icon:const Icon(Icons.download_outlined),label:const Text('Download report'))),
       const SizedBox(height:14),
       if(notices.isEmpty)const EmptyPanel(title:'No attendance reports',
         message:'An admin or supervisor can publish the first official notice.',
@@ -801,7 +807,7 @@ class AttendanceEditor extends StatefulWidget{
 }
 class _AttendanceEditorState extends State<AttendanceEditor>{
   DateTime date=DateTime.now();
-  final status=<String,bool?>{};
+  final status=<String,bool>{};
   final hours=<String,double>{};
   final overtime=<String,double>{};
   final invalidOvertime=<String>{};
@@ -821,8 +827,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   PermitScan? permitScan;
   String? workedUnderCompany,reviewEngineerId;
   String permitNumber='',workplace='';
-  bool photoMode=false;
-  bool get permitReady=>photoMode?permitScan!=null:permitNumber.length==5;
+  bool scanning=false;
+  bool get permitReady=>!scanning&&(permitScan!=null||permitNumber.length==5);
   AttendanceRoutingOptions? routing;
   String? routingError;
   bool publishing=false;
@@ -840,7 +846,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       setState((){
         routing=options;
         for(final id in ids){
-          status[id]=permanent.contains(id)?true:null;
+          status[id]=permanent.contains(id);
           hours[id]=status[id]==true?8.0:0.0;
           overtime[id]=0;
           overtimeFields[id]=TextEditingController();
@@ -848,32 +854,26 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       });
     }catch(e){if(mounted)setState(()=>routingError=e.toString());}
   }
-  void setAttendance(String id,bool? present){
+  void setAttendance(String id,bool present){
     status[id]=present;
     hours[id]=present==true?8.0:0.0;
     overtime[id]=0;
     overtimeFields[id]?.clear();
     invalidOvertime.remove(id);
   }
-  void markRemainingAbsent(){
-    setState((){
-      for(final id in status.keys){
-        if(status[id]==null)setAttendance(id,false);
-      }
-    });
-  }
   Future<void> publish()async{
     final scan=permitScan;
-    if(invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty||status.values.any((v)=>v==null))return;
+    final production=widget.store is ProductionAppStore;
+    if(invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty)return;
     final selectedDate=date;
-    final selectedStatus={for(final e in status.entries)e.key:e.value!};
+    final selectedStatus=Map<String,bool>.of(status);
     final selectedHours=Map<String,double>.of(hours);
     final selectedOvertime=Map<String,double>.of(overtime);
     setState(()=>publishing=true);
     PermitEvidence? evidence;
     bool saved=false;
     try {
-      evidence=photoMode ? await scan!.persist() : PermitEvidence(
+      evidence=scan!=null ? await scan.persist() : PermitEvidence(
         code:permitNumber,imagePath:'',scannedAt:DateTime.now().toUtc().toIso8601String());
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
         hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workplace:widget.store.isAdmin?workplace:null,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
@@ -885,11 +885,13 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       }
       if(mounted)toast(context,'Unable to publish: '+e.toString());
     }finally{
+      if(saved&&production&&evidence!=null&&evidence.imagePath.isNotEmpty){
+        try{await File(evidence.imagePath).delete();}catch(_){}
+      }
       if(mounted)setState(()=>publishing=false);
     }
   }
   String shiftDisplay(String id){
-    if(status[id]==null)return 'Select attendance';
     if(status[id]==false)return 'Absent · 0 hours';
     return (overtime[id]??0)>0?'1 day + '+hourLabel(overtime[id]!)+'h overtime':'1 day';
   }
@@ -904,7 +906,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     ])));
     final options=routing!;
     final present=status.values.where((v)=>v==true).length,absent=status.values.where((v)=>v==false).length;
-    final unselected=status.length-present-absent;
+    final store=widget.store;
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
@@ -946,26 +948,12 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         InfoBanner(reviewEngineerId==null?'Publish under Cytech without approval.':
           'Send to ${options.engineers[reviewEngineerId]} for approval.'),
         const SectionTitle('Work permit'),
-        SegmentedButton<bool>(
-          segments:const [
-            ButtonSegment(value:false,label:Text('Number')),
-            ButtonSegment(value:true,label:Text('Photo')),
-          ],
-          selected:{photoMode},
-          onSelectionChanged:publishing?null:(v)=>setState((){
-            photoMode=v.first;
-            permitScan=null;
-          })),
-        const SizedBox(height:12),
-        if(photoMode)
-          WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
-            onChanged:(scan)=>setState(()=>permitScan=scan))
-        else
-          TextFormField(key:const Key('permit_number'),initialValue:permitNumber,
-            enabled:!publishing,maxLength:5,keyboardType:TextInputType.number,
-            inputFormatters:[FilteringTextInputFormatter.digitsOnly],
-            decoration:const InputDecoration(labelText:'Five-digit permit number',hintText:'01234'),
-            onChanged:(v)=>setState(()=>permitNumber=v)),
+        WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
+          scanPhoto:store is ProductionAppStore?
+            (path)=>store.scanAttendancePermit(widget.groupId,widget.teamId,path):null,
+          onTyped:(number)=>setState(()=>permitNumber=number),
+          onBusy:(busy)=>setState(()=>scanning=busy),
+          onChanged:(scan)=>setState(()=>permitScan=scan)),
         const SizedBox(height:13),
         Row(children:[
           Expanded(child:CyCard(child:Column(children:[
@@ -985,33 +973,24 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         const SectionTitle('Member attendance'),
         if(status.isEmpty)const EmptyPanel(title:'No workers assigned',
           message:'Ask Admin to assign a worker or supervisor. Engineers only review attendance.')
-        else if(unselected>0)OutlinedButton.icon(
-          key:const Key('mark_remaining_absent'),
-          onPressed:publishing?null:markRemainingAbsent,
-          icon:const Icon(Icons.person_off_outlined),
-          label:Text('Mark remaining absent ($unselected)'))
-        else const InfoBanner('All workers marked. Check the totals before publishing.'),
+        else const InfoBanner('Check workers who are present. Unchecked workers are absent. Permanent workers start checked.'),
         const SizedBox(height:10),
         for(final id in status.keys)Padding(padding:const EdgeInsets.only(bottom:9),
           child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[
-              PersonAvatar(widget.store.person(id)),const SizedBox(width:10),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(widget.store.person(id).name,style:const TextStyle(
-                  color:cyNavy,fontWeight:FontWeight.w900,fontSize:12)),
-                Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase()+(options.permanentWorkerIds.contains(id)?' · PERMANENT':''),style:const TextStyle(
-                  color:cyMuted,fontSize:9,fontWeight:FontWeight.w900))
-              ])),
-              SegmentedButton<bool>(key:ValueKey('attendance_$id'),showSelectedIcon:false,
-                style:ButtonStyle(visualDensity:VisualDensity.compact,
-                  padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:6))),
-                segments:const [
-                  ButtonSegment(value:true,label:Text('Present',style:TextStyle(fontSize:11))),
-                  ButtonSegment(value:false,label:Text('Absent',style:TextStyle(fontSize:11)))
-                ],emptySelectionAllowed:true,selected:status[id]==null?<bool>{}:{status[id]!},
-                onSelectionChanged:publishing?null:(v)=>setState(()=>setAttendance(id,v.firstOrNull))),
-            ]),
-            if(status[id]??false)...[
+            Material(type:MaterialType.transparency,child:CheckboxListTile(
+              key:ValueKey('attendance_$id'),controlAffinity:ListTileControlAffinity.leading,
+              value:status[id]!,activeColor:const Color(0xFF176A5C),contentPadding:EdgeInsets.zero,
+              onChanged:publishing?null:(value)=>setState(()=>setAttendance(id,value==true)),
+              title:Text(widget.store.person(id).name,style:const TextStyle(
+                color:cyNavy,fontWeight:FontWeight.w900,fontSize:14)),
+              subtitle:Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase()+
+                (options.permanentWorkerIds.contains(id)?' · Permanent':''),
+                style:const TextStyle(color:cyMuted,fontSize:11,fontWeight:FontWeight.w700)),
+              secondary:Text(status[id]!?'Present':'Absent',style:TextStyle(
+                fontSize:12,fontWeight:FontWeight.w800,
+                color:status[id]!?const Color(0xFF176A5C):cyMuted)),
+            )),
+            if(status[id]!)...[
               const Divider(height:21),
               Row(children:[
                 const Icon(Icons.more_time_rounded,color:cyOrange,size:17),
@@ -1049,9 +1028,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                   Expanded(child:Text(invalidOvertime.contains(id)?'Use 0–16 hours in half-hour steps.':shiftDisplay(id),style:const TextStyle(
                     color:cyOrange,fontSize:10,fontWeight:FontWeight.w900))),
                 ])),
-            ]else if(status[id]==false)const Padding(padding:EdgeInsets.only(top:8),
-              child:StatusPill('ABSENT · 0 HOURS',
-                tint:Color(0xFFB63D3D),background:Color(0xFFFFECEB))),
+            ],
           ]))),
         const SizedBox(height:12),
         const InfoBanner('Present counts as one day. Add overtime in half-hour steps.',color:cyOrange),
@@ -1059,9 +1036,11 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
-          onPressed:invalidOvertime.isNotEmpty||status.isEmpty||unselected>0||!permitReady||publishing?null:publish,
+          onPressed:invalidOvertime.isNotEmpty||status.isEmpty||!permitReady||publishing?null:publish,
           icon:const Icon(Icons.campaign_rounded),
-          label:Text(publishing?'SAVING ATTENDANCE…':invalidOvertime.isNotEmpty?'Check overtime':!permitReady?(photoMode?'Confirm the permit photo':'Enter 5 permit digits'):unselected>0?'Select status for $unselected more':reviewEngineerId==null?'Publish under Cytech':'Send for approval')))),
+          label:Text(publishing?'SAVING ATTENDANCE…':scanning?'Reading permit…':
+            invalidOvertime.isNotEmpty?'Check overtime':!permitReady?'Enter 5 permit digits':
+            reviewEngineerId==null?'Publish under Cytech':'Send for approval')))),
     ])));
   }
 }

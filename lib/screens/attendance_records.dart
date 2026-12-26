@@ -6,6 +6,8 @@ import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/payroll.dart';
 import 'attendance_approval_widgets.dart';
+import '../core/attendance_selection.dart';
+import 'attendance_download.dart';
 import 'daily_attendance_print.dart';
 
 String attendanceGroupName(AppStore store,AttendanceReport report){
@@ -20,7 +22,7 @@ class AttendanceRecordsCenter extends StatefulWidget{
   @override State<AttendanceRecordsCenter> createState()=>_AttendanceRecordsCenterState();
 }
 class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
-  DateTime? date;
+  DateTime? date,through;
   String group='all',query='',permitFilter='all';
   final search=TextEditingController();
   @override void dispose(){search.dispose();super.dispose();}
@@ -29,28 +31,14 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
     if(!s.isAdmin)return const Center(child:Text('Admin only'));
     final groups=<String,String>{for(final g in s.groups)g.id:g.name};
     for(final a in s.attendance){groups.putIfAbsent(a.groupId,()=>attendanceGroupName(s,a));}
-    final term=query.trim().toLowerCase();
-    final rows=s.attendance.where((a){
-      if(date!=null&&a.date!=dayKey(date!))return false;
-      if(group!='all'&&a.groupId!=group)return false;
-      if(permitFilter=='verified'&&!(a.permit?.isValid??false))return false;
-      if(permitFilter=='missing'&&(a.permit?.isValid??false))return false;
-      return term.isEmpty||[
-        a.date,a.permit?.code??'',attendanceGroupName(s,a),
-        s.person(a.authorId).name,
-        ...a.present.keys.map((id)=>s.person(id).name+' '+s.person(id).username)
-      ].any((x)=>x.toLowerCase().contains(term));
-    }).toList()..sort((a,b){
+    final rows=s.attendance.where((a)=>(date==null||s.isCurrentAttendance(a))&&
+      AttendanceSelection.matches(s,a,from:date==null?null:dayKey(date!),
+        through:through==null?null:dayKey(through!),groupId:group=='all'?null:group,
+        query:query,permitFilter:permitFilter)).toList()..sort((a,b){
       final d=b.date.compareTo(a.date);
       return d==0?b.createdAt.compareTo(a.createdAt):d;
     });
-    final latest=<String,String>{};
-    final byPublication=[...s.attendance]..sort((a,b){
-      final d=b.createdAt.compareTo(a.createdAt);
-      return d==0?b.id.compareTo(a.id):d;
-    });
-    for(final a in byPublication){latest.putIfAbsent(a.groupId+'|'+a.date,()=>a.id);}
-    final effective=rows.where((a)=>latest[a.groupId+'|'+a.date]==a.id).toList();
+    final effective=rows.where(s.isCurrentAttendance).toList();
     return ListView(padding:const EdgeInsets.fromLTRB(17,5,17,115),children:[
       Container(padding:const EdgeInsets.all(19),decoration:BoxDecoration(
         color:cyNavy,borderRadius:BorderRadius.circular(21)),
@@ -61,10 +49,10 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
               color:cyOrange,fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1.1))),
           ]),
           const SizedBox(height:13),
-          const Text('Every shift. Every permit.',style:TextStyle(
+          const Text('Attendance records',style:TextStyle(
             color:Colors.white,fontSize:24,fontWeight:FontWeight.w900,height:1.2)),
           const SizedBox(height:8),
-          const Text('Inspect day-wise attendance, working hours, overtime and scanned Work Permits.',
+          const Text('Filter by day or date range. Download the matching reports as PDF or CSV.',
             style:TextStyle(color:Color(0xFFBDD0DF),fontSize:12,height:1.55)),
           const SizedBox(height:17),
           Row(children:[
@@ -74,7 +62,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           ]),
         ])),
       const SizedBox(height:13),
-      SizedBox(width:double.infinity,child:FilledButton.icon(
+      if(through==null&&query.trim().isEmpty&&permitFilter=='all')SizedBox(width:double.infinity,child:OutlinedButton.icon(
         key:const Key('records_daily_print'),onPressed:()=>_printDay(date==null?null:dayKey(date!)),
         icon:const Icon(Icons.print_rounded),label:const Text('PRINT DAILY ATTENDANCE'))),
       const SizedBox(height:13),
@@ -91,14 +79,23 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           key:const Key('records_date'),onPressed:()async{
             final next=await showDatePicker(context:context,initialDate:date??DateTime.now(),
               firstDate:DateTime(2020),lastDate:DateTime(2100));
-            if(next!=null&&mounted)setState(()=>date=next);
+            if(next!=null&&mounted)setState((){date=next;through=null;});
           },icon:const Icon(Icons.calendar_month_rounded,size:17),
-          label:FittedBox(fit:BoxFit.scaleDown,child:Text(date==null?'All dates':dayKey(date!))))),
+          label:FittedBox(fit:BoxFit.scaleDown,child:Text(date==null||through!=null?'One day':dayKey(date!))))),
+        const SizedBox(width:6),
+        Expanded(child:OutlinedButton(
+          key:const Key('records_range'),onPressed:()async{
+            final next=await showDateRangePicker(context:context,firstDate:DateTime(2020),
+              lastDate:DateTime(2100),initialDateRange:date==null?null:DateTimeRange(start:date!,end:through??date!));
+            if(next!=null&&mounted)setState((){date=next.start;through=next.end;});
+          },child:const FittedBox(fit:BoxFit.scaleDown,child:Text('Date range')))),
         const SizedBox(width:8),
         TextButton(onPressed:(){
-          search.clear();setState((){date=null;group='all';query='';permitFilter='all';});
+          search.clear();setState((){date=null;through=null;group='all';query='';permitFilter='all';});
         },child:const Text('RESET')),
       ]),
+      if(through!=null)Text(dayKey(date!)+' to '+dayKey(through!),textAlign:TextAlign.center,
+        style:const TextStyle(color:cyNavy,fontWeight:FontWeight.bold)),
       const SizedBox(height:8),
       DropdownButtonFormField<String>(key:ValueKey(group),
         initialValue:groups.containsKey(group)?group:'all',isExpanded:true,
@@ -113,6 +110,12 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           ChoiceChip(label:Text(item.$2),selected:permitFilter==item.$1,
             onSelected:(_)=>setState(()=>permitFilter=item.$1)),
       ]),
+      const SizedBox(height:10),
+      FilledButton.icon(key:const Key('records_download'),onPressed:()=>Navigator.push(context,
+        MaterialPageRoute(builder:(_)=>AttendanceDownloadPage(store:s,groupId:group=='all'?null:group,
+          initialDay:date==null?effective.firstOrNull?.date:dayKey(date!),
+          initialEnd:through==null?null:dayKey(through!),query:query,permitFilter:permitFilter))),
+        icon:const Icon(Icons.download_outlined),label:const Text('Download report')),
       SectionTitle('Attendance history',action:rows.length.toString()+' RECORDS'),
       if(rows.isEmpty)const EmptyPanel(title:'No matching attendance',
         message:'Try another date, group, worker or permit code.',icon:Icons.fact_check_outlined),
@@ -122,14 +125,14 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           child:Row(children:[
             Expanded(child:Text(rows[i].date,style:const TextStyle(
               color:cyNavy,fontSize:14,fontWeight:FontWeight.w900))),
-            TextButton.icon(onPressed:()=>_printDay(rows[i].date),
+            if(query.trim().isEmpty&&permitFilter=='all')TextButton.icon(onPressed:()=>_printDay(rows[i].date),
               icon:const Icon(Icons.print_outlined,size:17),label:const Text('Print day')),
           ])),
         Padding(padding:const EdgeInsets.only(bottom:9),
-          child:_record(rows[i],latest[rows[i].groupId+'|'+rows[i].date]==rows[i].id)),
+          child:_record(rows[i],s.isCurrentAttendance(rows[i]))),
       ],
       const SizedBox(height:12),
-      const InfoBanner('Older reports without a permit photo are marked legacy. Superseded reports remain available for review; only the latest report for each group and date counts toward payroll.'),
+      const InfoBanner('Choose a day or date range for current reports only. Clear the date to review earlier versions.'),
     ]);
   }
   void _printDay(String? value)=>Navigator.push(context,MaterialPageRoute(

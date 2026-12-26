@@ -1,38 +1,69 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:image_picker/image_picker.dart';
 import '../core/cytech_theme.dart';
 import '../core/permit_scanner.dart';
 
-/// A required, read-only OCR result. The user can retake the photo, never
-/// manually type/override the number.
+/// A typed code or a verified photo. Production uses the same OCR as publication.
 class WorkPermitField extends StatefulWidget {
-  const WorkPermitField({super.key, required this.onChanged, this.locked=false});
+  const WorkPermitField({super.key,required this.onChanged,this.locked=false,
+    this.onTyped,this.onBusy,this.scanPhoto,this.pickImage});
   final ValueChanged<PermitScan?> onChanged;
+  final ValueChanged<String>? onTyped;
+  final ValueChanged<bool>? onBusy;
+  final Future<String> Function(String path)? scanPhoto;
+  final Future<XFile?> Function(ImageSource source)? pickImage;
   final bool locked;
   @override State<WorkPermitField> createState()=>_WorkPermitFieldState();
 }
-class _WorkPermitFieldState extends State<WorkPermitField>{
+
+class _WorkPermitFieldState extends State<WorkPermitField> with AutomaticKeepAliveClientMixin {
+  final code=TextEditingController();
   PermitScan? scan;
-  bool busy=false,confirmed=false;
+  bool busy=false;
   String? error;
-  Future<void> pick(ImageSource source)async{
-    if(busy||widget.locked)return;
-    setState((){busy=true;error=null;scan=null;confirmed=false;});
+  @override bool get wantKeepAlive=>true;
+  @override void dispose(){code.dispose();super.dispose();}
+
+  void clearPhoto(){
+    setState((){scan=null;error=null;code.clear();});
     widget.onChanged(null);
-    try{
-      final picked=await ImagePicker().pickImage(source:source,
-        maxWidth:3200,maxHeight:3200,imageQuality:97);
-      if(picked==null)return;
-      final next=await PermitScanner().scan(await picked.readAsBytes());
-      if(mounted)setState(()=>scan=next);
-    } on PermitScanException catch(e){
-      if(mounted)setState(()=>error=e.message);
-    } catch(_){
-      if(mounted)setState(()=>error='Unable to read the photo. Use a clear JPEG or PNG and try again.');
-    } finally{
-      if(mounted)setState(()=>busy=false);
+    widget.onTyped?.call('');
+  }
+
+  Future<void> pick(ImageSource source) async {
+    if(busy||widget.locked)return;
+    FocusScope.of(context).unfocus();
+    setState((){busy=true;error=null;});
+    widget.onBusy?.call(true);
+    try {
+      final picked=await (widget.pickImage?.call(source)??ImagePicker().pickImage(
+        source:source,maxWidth:3200,maxHeight:3200,imageQuality:97));
+      if(!mounted||picked==null)return;
+      clearPhoto();
+      final read=widget.scanPhoto;
+      if(await picked.length()>20*1024*1024)throw const PermitScanException('Choose a photo up to 20 MB.');
+      final bytes=await picked.readAsBytes();
+      if(!mounted)return;
+      final next=read==null?await PermitScanner().scan(bytes):
+          PermitScan.fromServer(await read(picked.path),bytes);
+      if(!mounted)return;
+      setState((){scan=next;code.text=next.code;});
+      widget.onChanged(next);
+    }catch(e){
+      if(mounted){
+        clearPhoto();
+        setState(()=>error=e is PermitScanException?e.message:
+          'Could not scan this photo. Retake the whole page in good light or enter the five digits.');
+      }
+    }finally{
+      if(mounted){
+        setState(()=>busy=false);
+        widget.onBusy?.call(false);
+      }
     }
   }
+
   void preview(PermitScan s){
     showDialog<void>(context:context,builder:(ctx)=>Dialog.fullscreen(
       backgroundColor:cyNavy,child:SafeArea(child:Column(children:[
@@ -46,103 +77,48 @@ class _WorkPermitFieldState extends State<WorkPermitField>{
           child:Center(child:Image.memory(s.photo,fit:BoxFit.contain)))),
       ]))));
   }
+
   @override Widget build(BuildContext context){
-    final s=scan;
-    final enabled=!busy&&!widget.locked;
-    return CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[
-        Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(
-          color:cyOrangeSoft,borderRadius:BorderRadius.circular(13)),
-          child:const Icon(Icons.document_scanner_outlined,color:cyOrange,size:25)),
-        const SizedBox(width:11),
-        const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('Work Permit',style:TextStyle(color:cyNavy,fontSize:16,fontWeight:FontWeight.w900)),
-          Text('Confirm the number before publishing',style:TextStyle(color:cyMuted,fontSize:11)),
-        ])),
-        StatusPill(confirmed?'VERIFIED':'PHOTO',
-          tint:confirmed?const Color(0xFF138457):cyOrange,
-          background:confirmed?const Color(0xFFE7F8EF):cyOrangeSoft)
-      ]),
-      const SizedBox(height:13),
-      if(s==null)Container(
-        width:double.infinity,padding:const EdgeInsets.all(17),
-        decoration:BoxDecoration(color:cyCanvas,borderRadius:BorderRadius.circular(15),
-          border:Border.all(color:cyLine)),
-        child:const Column(children:[
-          Icon(Icons.center_focus_strong_rounded,color:cyOrange,size:47),
-          SizedBox(height:8),
-          Text('Scan the entire permit page',textAlign:TextAlign.center,
-            style:TextStyle(color:cyNavy,fontSize:14,fontWeight:FontWeight.w900)),
-          SizedBox(height:6),
-          Text('Keep all corners visible. Focus on the printed 5-digit PTW number at the upper right. Avoid glare, shadows and blur.',
-            textAlign:TextAlign.center,style:TextStyle(color:cyMuted,fontSize:11,height:1.55)),
-        ])),
-      if(busy)...[
-        const SizedBox(height:12),
-        const LinearProgressIndicator(),
-        const SizedBox(height:8),
-        const Text('Scanning document, checking clarity and reading permit code…',
-          style:TextStyle(fontSize:11,color:cyNavy,fontWeight:FontWeight.w800)),
-      ],
+    super.build(context);
+    final s=scan,enabled=!busy&&!widget.locked;
+    return CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      TextFormField(key:const Key('permit_number'),controller:code,
+        enabled:enabled,readOnly:s!=null,keyboardType:TextInputType.number,maxLength:5,
+        inputFormatters:[FilteringTextInputFormatter.digitsOnly],
+        decoration:InputDecoration(labelText:'Five-digit permit number',hintText:'01234',
+          counterText:'',suffixIcon:s==null?null:const Icon(Icons.check_circle,color:Color(0xFF176A5C))),
+        onChanged:(value){
+          if(error!=null)setState(()=>error=null);
+          widget.onTyped?.call(value);
+        }),
+      const SizedBox(height:10),
       if(s!=null)...[
         InkWell(onTap:()=>preview(s),child:ClipRRect(
-          borderRadius:BorderRadius.circular(14),
-          child:SizedBox(height:178,width:double.infinity,
-            child:Image.memory(s.photo,fit:BoxFit.contain)))),
+          borderRadius:BorderRadius.circular(12),
+          child:Image.memory(s.photo,height:155,fit:BoxFit.contain))),
+        const SizedBox(height:6),
+        const Text('Check the number against the photo. Tap the photo to zoom.',
+          style:TextStyle(color:cyMuted,fontSize:12)),
+        TextButton.icon(key:const Key('remove_permit_photo'),
+          onPressed:enabled?clearPhoto:null,icon:const Icon(Icons.close),label:const Text('Remove photo')),
+      ]else if(!busy)const Text('Or scan a full-page photo to fill the number automatically.',
+        style:TextStyle(color:cyMuted,height:1.4,fontSize:12)),
+      if(busy)...[
+        const LinearProgressIndicator(),
         const SizedBox(height:8),
-        const Center(child:Text('Tap full photo to inspect and zoom',
-          style:TextStyle(color:cyMuted,fontSize:10))),
-        const SizedBox(height:12),
-        Container(width:double.infinity,padding:const EdgeInsets.all(13),
-          decoration:BoxDecoration(color:const Color(0xFFE7F8EF),
-            borderRadius:BorderRadius.circular(13)),
-          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Row(children:[
-              Icon(Icons.verified_rounded,color:Color(0xFF138457),size:18),
-              SizedBox(width:6),
-              Expanded(child:Text('PERMIT NUMBER DETECTED',
-                style:TextStyle(color:Color(0xFF138457),fontWeight:FontWeight.w900,fontSize:10))),
-            ]),
-            const SizedBox(height:7),
-            SelectableText(s.code,style:const TextStyle(color:cyNavy,
-              fontSize:28,fontWeight:FontWeight.w900,letterSpacing:3)),
-            const SizedBox(height:7),
-            ClipRRect(borderRadius:BorderRadius.circular(6),child:SizedBox(
-              width:155,height:47,child:Image.memory(s.numberPreview,fit:BoxFit.contain))),
-          ])),
-        CheckboxListTile(
-          key:const Key('confirm_permit_scan'),contentPadding:EdgeInsets.zero,
-          controlAffinity:ListTileControlAffinity.leading,
-          value:confirmed,onChanged:enabled?(value){
-            setState(()=>confirmed=value==true);
-            widget.onChanged(confirmed?s:null);
-          }:null,
-          title:const Text('I confirm the detected number matches this photo.',
-            style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-          subtitle:const Text('If it does not match, retake or replace the scan.',
-            style:TextStyle(fontSize:11))),
+        const Text('Reading the permit number…',semanticsLabel:'Reading the permit number'),
       ],
-      if(error!=null)...[
-        const SizedBox(height:9),
-        InfoBanner(error!,icon:Icons.warning_amber_rounded,color:const Color(0xFFB63D3D)),
-      ],
-      const SizedBox(height:12),
-      LayoutBuilder(builder:(context,box){
-        final camera=FilledButton.icon(key:const Key('permit_camera'),
+      if(error!=null)InfoBanner(error!,icon:Icons.warning_amber_rounded,color:const Color(0xFFB63D3D)),
+      const SizedBox(height:10),
+      Wrap(spacing:10,runSpacing:6,children:[
+        FilledButton.icon(key:const Key('permit_camera'),
           onPressed:enabled?()=>pick(ImageSource.camera):null,
           icon:const Icon(Icons.camera_alt_outlined,size:18),
-          label:Text(s==null?'Scan camera':'Retake'));
-        final gallery=OutlinedButton.icon(key:const Key('permit_gallery'),
+          label:Text(s==null?'Camera':'Retake')),
+        OutlinedButton.icon(key:const Key('permit_gallery'),
           onPressed:enabled?()=>pick(ImageSource.gallery):null,
-          icon:const Icon(Icons.photo_library_outlined,size:18),label:const Text('Gallery'));
-        return box.maxWidth<260
-          ?Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            camera,const SizedBox(height:8),gallery])
-          :Row(children:[Expanded(child:camera),const SizedBox(width:8),Expanded(child:gallery)]);
-      }),
-      const SizedBox(height:10),
-      const Text('If the number is unclear, switch to number entry.',
-        style:TextStyle(color:cyMuted,fontSize:10,height:1.55)),
+          icon:const Icon(Icons.photo_library_outlined,size:18),label:const Text('Gallery')),
+      ]),
     ]));
   }
 }
