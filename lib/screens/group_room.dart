@@ -863,7 +863,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       evidence=photoMode ? await scan!.persist() : PermitEvidence(
         code:permitNumber,imagePath:'',scannedAt:DateTime.now().toUtc().toIso8601String());
       await widget.store.postAttendance(widget.groupId,selectedDate,selectedStatus,
-        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workplace:workplace,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
+        hours:selectedHours,overtimeHours:selectedOvertime,permit:evidence,teamId:widget.teamId,workplace:widget.store.isAdmin?workplace:null,workedUnderCompany:workedUnderCompany,reviewEngineerId:reviewEngineerId);
       saved=true;
       if(mounted)Navigator.pop(context);
     }catch(e){
@@ -913,8 +913,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
             label:Text(dayKey(date)+'  ·  CHANGE DATE')),
         ])),
         const SizedBox(height:13),
-        const SectionTitle('Workplace'),
-        TextFormField(key:const Key('workplace'),enabled:!publishing,maxLength:250,
+        const SectionTitle('Worked under'),
+        if(widget.store.isAdmin)TextFormField(key:const Key('workplace'),enabled:!publishing,maxLength:250,
           decoration:const InputDecoration(labelText:'Site, building or work area (optional)'),
           onChanged:(v)=>workplace=v),
         const SizedBox(height:10),

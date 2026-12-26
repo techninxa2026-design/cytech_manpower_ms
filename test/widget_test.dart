@@ -52,6 +52,9 @@ void main(){
       expect(event.requiredWorkerCount,2);
       expect(event.description,isEmpty);
       expect(()=>store.endWorkEvent('group-1','team-1',event.id),throwsStateError);
+      final second=store.createWorkEvent(groupId:'group-1',teamId:'team-1',
+        title:'Second matching PO',startDate:DateTime.parse(event.startDate),
+        memberIds:['ayesha','fahim']);
       for(var day=2;day>=0;day--){
         store.demoAs('admin');
         await store.postAttendance('group-1',DateTime.now().subtract(Duration(days:day)),
@@ -60,16 +63,21 @@ void main(){
           overtimeHours:{'ayesha':0,'fahim':day==0?1:0});
         final report=store.attendance.first;
         expect(report.workEventId,isNull);
-        expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
+        expect(store.workEventsFor('group-1','team-1').every((e)=>!e.completed),isTrue);
         store.demoAs('sadia'); // Engineer assigned to the other team in this group.
         expect(store.canApproveAttendance(report),isTrue);
         expect(()=>store.createWorkEvent(groupId:'group-1',teamId:'team-2',
           title:'Forbidden event',startDate:DateTime.now(),memberIds:['sadia']),throwsStateError);
         await store.approveAttendance(report.id);
-        expect(store.workEventsFor('group-1','team-1').single.completedWorkerCount,day==0?2:1);
-        expect(store.workEventsFor('group-1','team-1').single.completed,day==0);
+        final overlapping=store.workEventsFor('group-1','team-1');
+        expect(overlapping.length,2);
+        for(final po in overlapping){
+          expect(po.completedWorkerCount,day==0?2:1);
+          expect(po.completed,day==0);
+        }
       }
       store.demoAs('admin');
+      store.deleteTeamActivity('group-1','team-1','workevent',second.id);
       store.deleteTeamActivity('group-1','team-1','workevent',event.id);
       expect(store.workEventsFor('group-1','team-1'),isEmpty);
       expect(store.events.any((e)=>e.referenceId==event.id),isFalse);
@@ -857,20 +865,6 @@ void main(){
     restored.demoAs('rafi');
     await expectLater(restored.postAttendance('group-2',DateTime(2026,11,21),{'tanvir':true},
       permit:evidence),throwsStateError);
-  });
-
-  test('team leader can publish only inside the assigned team',()async{
-    final store=AppStore();await store.initialize();store.enter(username:'admin');
-    try{
-      store.saveTeam(id:'qa-lead',name:'Crew',description:'',members:['rafi'],leaderId:'rafi');
-      store.saveTeam(id:'qa-other',name:'Other crew',description:'',members:['rafi']);
-      store.saveGroupTeams('group-1',[
-        GroupTeamAssignment(teamId:'qa-lead',role:'member',assignedOn:'2026-12-20'),
-        GroupTeamAssignment(teamId:'qa-other',role:'member',assignedOn:'2026-12-20')]);
-      store.demoAs('rafi');
-      expect(store.canPublishTeam(store.group('group-1'),'qa-lead'),isTrue);
-      expect(store.canPublishTeam(store.group('group-1'),'qa-other'),isFalse);
-    }finally{store.dispose();}
   });
 
   test('company only and default publish to Cytech with typed number and overtime',()async{

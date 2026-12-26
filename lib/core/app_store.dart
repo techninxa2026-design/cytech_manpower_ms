@@ -26,20 +26,20 @@ class Person {
 }
 class CrewTeam {
   CrewTeam({required this.id, required this.name, required this.description,
-    required this.memberIds,this.leaderId,this.permanentMemberIds=const [],this.permanentEngineerId});
+    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId});
   final String id, name, description;
   final List<String> memberIds;
   final List<String> permanentMemberIds;
-  final String? leaderId,permanentEngineerId;
+  final String? permanentEngineerId;
   factory CrewTeam.fromJson(Map<String, dynamic> m) => CrewTeam(
     id:m['id'] as String, name:m['name'] as String,
     description:(m['description'] ?? '') as String,
     memberIds:List<String>.from(m['memberIds'] as List? ?? []),
     permanentMemberIds:List<String>.from(m['permanentMemberIds'] as List? ?? []),
-    leaderId:m['leaderId']?.toString(),permanentEngineerId:m['permanentEngineerId']?.toString());
+    permanentEngineerId:m['permanentEngineerId']?.toString());
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
     'memberIds':memberIds,'permanentMemberIds':permanentMemberIds,
-    'leaderId':leaderId,'permanentEngineerId':permanentEngineerId};
+    'permanentEngineerId':permanentEngineerId};
 }
 class GroupMember {
   GroupMember({required this.personId, required this.role, required this.assignedOn});
@@ -111,7 +111,7 @@ class AttendanceReport {
     required this.authorId,required this.createdAt,required this.present,
     this.hours=const {},this.rateSnapshot=const {},this.otMultiplier=1.0,
     this.permit,this.groupName='',this.approvals=const {},this.isSuperseded,this.teamId,
-    this.teamName='',this.publisherName='',this.memberNames=const {},this.assignedEngineerIds,this.workEventId,this.workplace="",this.workedUnderCompany="",this.reviewEngineerId,this.reviewEngineerName="",Map<String,String>? credits}):poCredits=credits??{};
+    this.teamName='',this.publisherName='',this.memberNames=const {},this.assignedEngineerIds,this.workEventId,this.workplace="",this.workedUnderCompany="",this.reviewEngineerId,this.reviewEngineerName=""});
   final Map<String,EngineerApproval> approvals;
   // Nullable for local fixture; server-backed records use SQL supersession.
   final bool? isSuperseded;
@@ -121,7 +121,6 @@ class AttendanceReport {
   final List<String>? assignedEngineerIds;
   final String? teamId,workEventId,reviewEngineerId;
   final String workplace,workedUnderCompany,reviewEngineerName;
-  final Map<String,String> poCredits;
   final String id,groupId,date,authorId,createdAt;
   final Map<String,bool> present;
   final Map<String,double> hours;
@@ -140,7 +139,7 @@ class AttendanceReport {
     rateSnapshot:(m['rateSnapshot'] as Map? ?? {}).map((k,v)=>MapEntry(k.toString(),(v as num?)?.toDouble())),
     otMultiplier:(m['otMultiplier'] as num?)?.toDouble()??1.0,
     groupName:(m['groupName'] as String?)??'',
-    credits:Map<String,String>.from(m['poCredits'] as Map? ?? {}),workEventId:m['workEventId']?.toString(),workplace:(m['workplace']??'').toString(),workedUnderCompany:(m['workedUnderCompany']??'').toString(),reviewEngineerId:m['reviewEngineerId']?.toString(),reviewEngineerName:(m['reviewEngineerName']??'').toString(),teamName:(m['teamName'] as String?)??'',publisherName:(m['publisherName'] as String?)??'',
+    workEventId:m['workEventId']?.toString(),workplace:(m['workplace']??'').toString(),workedUnderCompany:(m['workedUnderCompany']??'').toString(),reviewEngineerId:m['reviewEngineerId']?.toString(),reviewEngineerName:(m['reviewEngineerName']??'').toString(),teamName:(m['teamName'] as String?)??'',publisherName:(m['publisherName'] as String?)??'',
     memberNames:Map<String,String>.from(m['memberNames'] as Map? ?? {}),
     assignedEngineerIds:(m['assignedEngineerIds'] as List?)?.map((v)=>v.toString()).toList(),
     isSuperseded:m.containsKey('isSuperseded')?m['isSuperseded']==true:null,
@@ -150,7 +149,7 @@ class AttendanceReport {
   Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,'date':date,
     'authorId':authorId,'createdAt':createdAt,'present':present,
     'hours':hours,'rateSnapshot':rateSnapshot,'otMultiplier':otMultiplier,
-    'permit':permit?.toJson(),'poCredits':poCredits,'workEventId':workEventId,'workplace':workplace,'workedUnderCompany':workedUnderCompany,'reviewEngineerId':reviewEngineerId,'reviewEngineerName':reviewEngineerName,'groupName':groupName,'teamName':teamName,'publisherName':publisherName,
+    'permit':permit?.toJson(),'workEventId':workEventId,'workplace':workplace,'workedUnderCompany':workedUnderCompany,'reviewEngineerId':reviewEngineerId,'reviewEngineerName':reviewEngineerName,'groupName':groupName,'teamName':teamName,'publisherName':publisherName,
     'memberNames':memberNames,if(assignedEngineerIds!=null)'assignedEngineerIds':assignedEngineerIds,
     if(isSuperseded!=null)'isSuperseded':isSuperseded,
     'approvals':approvals.map((k,v)=>MapEntry(k,v.toJson()))};
@@ -346,7 +345,6 @@ class AppStore extends ChangeNotifier {
     if(link==null)return '';
     if(isAdmin&&userId==currentUserId)return 'admin';
     if(!roomMemberIds(g,teamId).contains(userId))return '';
-    if(team(teamId).leaderId==userId)return 'supervisor';
     if(link.role!='auto')return link.role;
     final requested=person(userId).requestedRole;
     return ['member','supervisor','engineer'].contains(requested)?requested:'member';
@@ -430,7 +428,7 @@ class AppStore extends ChangeNotifier {
     final index=attendance.indexOf(report);
     attendance[index]=updated;
     final previousEvents=List<WorkEvent>.of(workEvents);
-    _refreshPoProgress(updated);
+    _refreshPoProgress();
     try{
       final prefs=_prefs;
       if(prefs==null||!await prefs.setString(storageKey,jsonEncode(_toJson()))){
@@ -570,15 +568,14 @@ class AppStore extends ChangeNotifier {
   void demoAs(String id){if(people.any((p)=>p.id==id)){currentUserId=id;signedIn=true;notifyListeners();}}
   void signOut(){signedIn=false;currentUserId='admin';notifyListeners();}
   void saveTeam({String? id,required String name,required String description,
-    required List<String> members,List<String>? permanentMembers,String? permanentEngineerId,String? leaderId}){
+    required List<String> members,List<String>? permanentMembers,String? permanentEngineerId}){
     final old=id==null?null:teams.where((t)=>t.id==id).firstOrNull;
     final selected=members.toSet();
     final permanent=(permanentMembers??old?.permanentMemberIds??[])
       .where(selected.contains).toSet().toList();
     if(permanent.isNotEmpty&&(!selected.contains(permanentEngineerId)||
        permanent.contains(permanentEngineerId)))throw StateError('Select a responsible Engineer in the team.');
-    if(leaderId!=null&&!selected.contains(leaderId))throw StateError('Choose a team member as leader.');
-    final item=CrewTeam(id:id??newId(),name:name.trim(),description:description.trim(),leaderId:leaderId,
+    final item=CrewTeam(id:id??newId(),name:name.trim(),description:description.trim(),
       memberIds:members.toSet().toList(),
       permanentMemberIds:permanent,
       permanentEngineerId:permanent.isEmpty?null:(permanentEngineerId??old?.permanentEngineerId));
@@ -637,7 +634,7 @@ class AppStore extends ChangeNotifier {
         final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
         if(match.isEmpty)continue;
         final candidate=match.first;
-        final role=team.leaderId==id?'supervisor':link.role=='auto'?
+        final role=link.role=='auto'?
           (['member','supervisor','engineer'].contains(candidate.requestedRole)
             ?candidate.requestedRole:'member'):link.role;
         final old=desired[id];
@@ -692,34 +689,17 @@ class AppStore extends ChangeNotifier {
       timestamp:DateTime.now().toIso8601String(),referenceId:e.id));
     changed();return e;
   }
-  void _refreshPoProgress(AttendanceReport report){
-    if(report.workEventId==null && (report.isCytech || report.approvals.isNotEmpty) &&
-        report.teamId!=null && report.date.compareTo(dayKey(DateTime.now()))<=0){
-      final open=workEventsFor(report.groupId,report.teamId!).reversed.where((e)=>
-        e.canLinkAttendance && e.requiredWorkerCount!=null && e.startDate.compareTo(report.date)<=0);
-      final remaining=report.present.keys.where((id)=>report.present[id]==true && report.hoursFor(id)>0).toSet();
-      for(final e in open){
-        final done=<String>{};
-        for(final a in attendance.where((a)=>a.groupId==e.groupId&&a.teamId==e.teamId&&isCurrentAttendance(a)&&
-            (a.isCytech||a.approvals.isNotEmpty))){
-          done.addAll(e.memberIds.where((id)=>(a.workEventId==e.id||a.poCredits[id]==e.id)&&a.present[id]==true));
-        }
-        for(final id in e.memberIds){
-          if(done.length>=e.requiredWorkerCount!)break;
-          if(!done.contains(id)&&remaining.remove(id)){report.poCredits[id]=e.id;done.add(id);}
-        }
-      }
-    }
+  void _refreshPoProgress(){
     for(var i=0;i<workEvents.length;i++){
       final e=workEvents[i],target=e.requiredWorkerCount;
       if(target==null||e.completed)continue;
       final done=<String>{};
-      for(final a in attendance.where((a)=>(a.workEventId==e.id||a.poCredits.containsValue(e.id))&&a.groupId==e.groupId&&
+      for(final a in attendance.where((a)=>(a.workEventId==e.id||(a.workEventId==null&&a.createdAt.compareTo(e.createdAt)>=0))&&a.groupId==e.groupId&&
         a.teamId==e.teamId&&isCurrentAttendance(a)&&(a.isCytech||a.approvals.isNotEmpty)&&a.date.compareTo(e.startDate)>=0&&
         a.date.compareTo(dayKey(DateTime.now()))<=0)){
-        done.addAll(e.memberIds.where((id)=>(a.workEventId==e.id||a.poCredits[id]==e.id)&&a.present[id]==true&&a.hoursFor(id)>0));
+        done.addAll(e.memberIds.where((id)=>a.present[id]==true&&a.hoursFor(id)>0));
       }
-      workEvents[i]=WorkEvent.fromJson({...e.toJson(),'completedWorkerCount':done.length,
+      workEvents[i]=WorkEvent.fromJson({...e.toJson(),'completedWorkerCount':done.length.clamp(0,target),
         if(done.length>=target)'endedAt':DateTime.now().toUtc().toIso8601String()});
     }
   }
@@ -787,6 +767,7 @@ class AppStore extends ChangeNotifier {
     if(!signedIn)throw StateError('Sign in first');
     final g=group(groupId);
     if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can publish');
+    if(!isAdmin&&(workplace?.trim().isNotEmpty??false))throw StateError('Only Admin can enter a workplace.');
     if(status.isEmpty)throw ArgumentError('Select attendance members');
     if(permit==null||!permit.isValid)throw StateError('Enter the permit number or scan a photo');
     if(status.keys.any((id)=>!roomMemberIds(g,teamId).contains(id))){
@@ -822,7 +803,7 @@ class AppStore extends ChangeNotifier {
       authorId:currentUserId,text:'Official attendance report',timestamp:now,referenceId:id);
     attendance.insert(0,report);events.add(event);
     final previousEvents=List<WorkEvent>.of(workEvents);
-    _refreshPoProgress(report);
+    _refreshPoProgress();
     try {
       final prefs=_prefs;
       if(prefs==null||!await prefs.setString(storageKey,jsonEncode(_toJson()))) {

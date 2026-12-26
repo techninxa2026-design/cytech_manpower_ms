@@ -426,20 +426,20 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
 
   Future<void> saveTeamRemote({String? id, required String name,
       required String description, required List<String> members,
-      List<String>? permanentMembers,String? permanentEngineerId,String? leaderId}) async {
+      List<String>? permanentMembers,String? permanentEngineerId}) async {
     await _submit(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'leaderId':leaderId,'leaderProvided':true,'permanentEngineerId':permanentEngineerId,
+      'permanentEngineerId':permanentEngineerId,
     }));
   }
   @override void saveTeam({String? id, required String name,
       required String description, required List<String> members,
-      List<String>? permanentMembers,String? permanentEngineerId,String? leaderId}) {
+      List<String>? permanentMembers,String? permanentEngineerId}) {
     _background(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'leaderId':leaderId,'leaderProvided':true,'permanentEngineerId':permanentEngineerId,
+      'permanentEngineerId':permanentEngineerId,
     }));
   }
   Future<void> deleteTeamRemote(String id) async =>

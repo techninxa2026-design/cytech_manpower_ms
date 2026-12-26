@@ -47,7 +47,7 @@ class TeamDetail extends StatelessWidget{
               const SizedBox(height:4),
               Text('@'+store.person(id).username,style:const TextStyle(color:cyMuted,fontSize:11))
             ])),
-            StatusPill(team.leaderId==id?'TEAM LEADER':'REGISTERED'),
+            const StatusPill('REGISTERED'),
           ]))),
         if(store.isAdmin)...[
           const SizedBox(height:17),
@@ -89,7 +89,7 @@ class TeamEditor extends StatefulWidget{
 class _TeamEditorState extends State<TeamEditor>{
   late final TextEditingController name,description,search;
   late final Set<String> members,permanentMembers;
-  String? responsibleEngineerId,leaderId;
+  String? responsibleEngineerId;
   bool saving=false;
 
   @override void initState(){
@@ -100,7 +100,6 @@ class _TeamEditorState extends State<TeamEditor>{
     search=TextEditingController();
     members=(old?.memberIds??[]).toSet();
     permanentMembers=(old?.permanentMemberIds??[]).toSet();
-    leaderId=widget.store.people.any((p)=>p.id==old?.leaderId&&members.contains(p.id)&&p.isActive&&!p.isDeleted&&!p.isAdmin)?old?.leaderId:null;
     responsibleEngineerId=old?.permanentEngineerId;
   }
 
@@ -117,7 +116,6 @@ class _TeamEditorState extends State<TeamEditor>{
       if(selected){members.add(id);}else{
         members.remove(id);
         permanentMembers.remove(id);
-        if(leaderId==id)leaderId=null;
         if(responsibleEngineerId==id)responsibleEngineerId=null;
       }
     });
@@ -150,12 +148,12 @@ class _TeamEditorState extends State<TeamEditor>{
         await (widget.store as ProductionAppStore).saveTeamRemote(
           id:widget.teamId,name:name.text,description:description.text,
           members:members.toList(),permanentMembers:permanentMembers.toList(),
-          leaderId:leaderId,permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
       }else{
         widget.store.saveTeam(id:widget.teamId,name:name.text,
           description:description.text,members:members.toList(),
           permanentMembers:permanentMembers.toList(),
-          leaderId:leaderId,permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
       }
       if(mounted){toast(context,'Team and permanent workers saved');Navigator.pop(context);}
     }catch(e){if(mounted)toast(context,'Could not save team: $e');}
@@ -231,16 +229,6 @@ class _TeamEditorState extends State<TeamEditor>{
             ]))),
         if(people.isEmpty)const EmptyPanel(title:'No matching users',
           message:'Create a worker account in Accounts, then return to this team.'),
-        const SizedBox(height:12),
-        DropdownButtonFormField<String>(
-          key:ValueKey('team_leader_$leaderId'),isExpanded:true,
-          initialValue:leaderId??'',
-          decoration:const InputDecoration(labelText:'Supervisor or team leader',
-            helperText:'Give one selected worker supervisor access in this team.',helperMaxLines:2),
-          items:[const DropdownMenuItem(value:'',child:Text('Use existing roles')),
-            for(final p in widget.store.people.where((p)=>members.contains(p.id)&&p.isActive&&!p.isDeleted&&!p.isAdmin))
-              DropdownMenuItem(value:p.id,child:Text(p.name,overflow:TextOverflow.ellipsis))],
-          onChanged:saving?null:(v)=>setState(()=>leaderId=v==''?null:v)),
         if(permanentMembers.isNotEmpty)...[
           const FormLabel('Responsible Engineer *'),
           DropdownButtonFormField<String>(
