@@ -18,6 +18,8 @@ class TeamWorkEventsController extends GetxController {
   final RxBool busy=false.obs;
   final RxBool refreshing=false.obs;
   final RxBool composerOpen=false.obs;
+  final editing=Rxn<WorkEvent>();
+  final scroll=ScrollController();
   final Rx<DateTime> startDate=DateTime.now().obs;
   final Rxn<DateTime> endDate=Rxn<DateTime>();
   final RxSet<String> selectedWorkers=<String>{}.obs;
@@ -30,7 +32,7 @@ class TeamWorkEventsController extends GetxController {
   void _sync(){
     if(isClosed)return;
     final next=store.workEventsFor(groupId,teamId);
-    final fingerprint=next.map((e)=>'${e.id}:${e.title}:${e.endedAt}:${e.endDate}:${e.requiredWorkerCount}:${e.completedWorkerCount}:${e.memberIds.join(",")}:${e.canViewDetails}:${e.canLinkAttendance}:${e.documentName}')
+    final fingerprint=next.map((e)=>'${e.id}:${e.version}:${e.title}:${e.startDate}:${e.endedAt}:${e.endDate}:${e.requiredWorkerCount}:${e.completedWorkerCount}:${e.memberIds.join(",")}:${e.canViewDetails}:${e.canLinkAttendance}:${e.documentName}')
         .join('|');
     if(fingerprint==_lastSignature)return;
     _lastSignature=fingerprint;
@@ -48,8 +50,26 @@ class TeamWorkEventsController extends GetxController {
     else{selectedWorkers.add(id);}
   }
   void resetForm(){
+    editing.value=null;
     title.clear();poCount.clear();selectedWorkers.clear();pickedFile.value=null;
     startDate.value=DateTime.now();endDate.value=null;
+  }
+  void edit(WorkEvent event){
+    if(busy.value||!canCreate||event.completed||event.groupId!=groupId||event.teamId!=teamId)return;
+    editing.value=event;
+    title.text=event.title;
+    poCount.text=event.requiredWorkerCount?.toString()??'';
+    startDate.value=DateTime.parse(event.startDate);
+    endDate.value=DateTime.tryParse(event.endDate??'');
+    pickedFile.value=null;
+    final allowed=workers.toSet();
+    selectedWorkers..clear()..addAll(event.memberIds.where(allowed.contains));
+    composerOpen.value=true;
+    if(scroll.hasClients)scroll.jumpTo(0);
+  }
+  void closeComposer(){
+    composerOpen.value=false;
+    resetForm();
   }
   Future<void> chooseDate(BuildContext context,{required bool ending})async{
     final chosen=await showDatePicker(context:context,
@@ -72,17 +92,21 @@ class TeamWorkEventsController extends GetxController {
       throw StateError('Document must be between 1 byte and 5 MB.');
     pickedFile.value=file;
   }
-  Future<void> create()async{
+  Future<void> save()async{
     if(busy.value)return;
-    if(!canCreate)throw StateError('Only Admin can declare Work Events.');
+    if(!canCreate)throw StateError('Only Admin can manage work events.');
+    final current=editing.value;
     final text=title.text.trim(),start=startDate.value,end=endDate.value;
     if(text.length<3||text.length>160)throw ArgumentError('Work title must be 3–160 characters.');
     if(end!=null&&DateUtils.dateOnly(end).isBefore(DateUtils.dateOnly(start)))
       throw ArgumentError('End date cannot be before start.');
     if(selectedWorkers.isEmpty||selectedWorkers.any((id)=>!workers.contains(id)))
       throw ArgumentError('Select at least one assigned Team worker.');
-    final target=poCount.text.trim().isEmpty?selectedWorkers.length:int.tryParse(poCount.text.trim());
-    if(target==null||target<1||target>selectedWorkers.length)throw ArgumentError('PO manpower must be between 1 and the number of selected workers.');
+    final rawTarget=poCount.text.trim();
+    final target=int.tryParse(rawTarget);
+    if(rawTarget.isNotEmpty&&(target==null||target<1||target>2147483647)){
+      throw ArgumentError('Enter a positive whole number for the worker target.');
+    }
     busy.value=true;
     try{
       if(store is ProductionAppStore){
@@ -93,15 +117,15 @@ class TeamWorkEventsController extends GetxController {
         if(bytes!=null&&(bytes.length>5*1024*1024||bytes.isEmpty))
           throw StateError('Document must not exceed 5MB.');
         await (store as ProductionAppStore).createWorkEventRemote(
-          groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,
+          groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,editing:current,
           startDate:start,endDate:end,memberIds:selectedWorkers.toList(),
           documentBytes:bytes,documentName:file?.name);
       }else{
-        store.createWorkEvent(groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,
+        store.createWorkEvent(groupId:groupId,teamId:teamId,title:text,requiredWorkerCount:target,editing:current,
           startDate:start,endDate:end,
           memberIds:selectedWorkers.toList(),documentName:pickedFile.value?.name);
       }
-      resetForm();composerOpen.value=false;
+      if(!isClosed)closeComposer();
     }finally{busy.value=false;}
   }
 
@@ -152,7 +176,7 @@ class TeamWorkEventsController extends GetxController {
   }
   @override void onClose(){
     store.removeListener(_sync);
-    title.dispose();poCount.dispose();
+    scroll.dispose();title.dispose();poCount.dispose();
     super.onClose();
   }
 }
@@ -179,7 +203,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
   @override Widget build(BuildContext context)=>Obx((){
     final records=controller.records.toList(),canCreate=controller.canCreate;
     return RefreshIndicator(onRefresh:controller.refresh,child:ListView(
-      padding:const EdgeInsets.fromLTRB(17,16,17,28),children:[
+      controller:controller.scroll,padding:const EdgeInsets.fromLTRB(17,16,17,28),children:[
         const Text('TEAM PROJECT TIMELINE',style:TextStyle(
           color:cyOrange,fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1.3)),
         const SizedBox(height:6),
@@ -199,10 +223,15 @@ class TeamWorkEventsPanel extends StatelessWidget {
         if(canCreate)Padding(padding:const EdgeInsets.only(top:14),
           child:FilledButton.icon(
             key:const Key('declare_work_event'),
-            onPressed:()=>controller.composerOpen.value=!controller.composerOpen.value,
-            icon:const Icon(Icons.add_circle_outline),
-            label:const Text('DECLARE WORK EVENT'))),
-        if(controller.composerOpen.value)_composer(context),
+            onPressed:controller.busy.value?null:(){
+              if(controller.composerOpen.value){controller.closeComposer();}
+              else{controller.composerOpen.value=true;}
+            },
+            icon:Icon(controller.composerOpen.value?Icons.close:Icons.add_circle_outline),
+            label:Text(!controller.composerOpen.value?'DECLARE WORK EVENT':
+              controller.editing.value==null?'CANCEL':'CANCEL EDIT'))),
+        if(canCreate&&controller.composerOpen.value)AbsorbPointer(
+          absorbing:controller.busy.value,child:_composer(context)),
         const SizedBox(height:17),
         if(records.isEmpty)const Padding(padding:EdgeInsets.only(top:22),
           child:Center(child:Text('No Work Events yet. Team activity will appear here.',
@@ -219,20 +248,24 @@ class TeamWorkEventsPanel extends StatelessWidget {
       Text(n,style:TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:color)),
       Text(label,style:TextStyle(fontSize:9,fontWeight:FontWeight.w800,color:color))
     ]));
-  Widget _composer(BuildContext context)=>Container(
-    margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(16),
-    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),
-      border:Border.all(color:cyLine)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('DECLARE NEW WORK',style:TextStyle(color:cyNavy,
+  Widget _panel({Key? key,EdgeInsets margin=EdgeInsets.zero,required List<Widget> children})=>Card(
+    key:key,margin:margin,color:Colors.white,elevation:0,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:cyLine)),
+    child:Padding(padding:const EdgeInsets.all(16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
+  Widget _composer(BuildContext context)=>_panel(
+    margin:const EdgeInsets.only(top:12),children:[
+      Text(controller.editing.value==null?'DECLARE NEW WORK':'EDIT WORK EVENT',style:const TextStyle(color:cyNavy,
         fontWeight:FontWeight.w900,fontSize:16)),
       const SizedBox(height:12),
-      TextField(controller:controller.title,maxLength:160,
+      TextField(key:const Key('work_event_title'),controller:controller.title,maxLength:160,
         decoration:const InputDecoration(labelText:'Work event title *')),
-      TextField(controller:controller.poCount,keyboardType:TextInputType.number,
-        decoration:const InputDecoration(labelText:'Worker target (optional)',helperText:'Leave blank to use all selected workers')),
-      const SizedBox(height:9),
-      const SizedBox(height:11),
+      TextField(key:const Key('work_event_target'),controller:controller.poCount,keyboardType:TextInputType.number,
+        decoration:InputDecoration(labelText:'Worker target (optional)',hintText:'e.g. 20',
+          helperMaxLines:4,helperText:controller.editing.value==null?
+            'You can start with 2 workers for a target of 20. Leave blank to use the starting crew size.':
+            'Change the target and crew separately. A blank target stays unchanged. Reaching the target completes the event.')),
+      const SizedBox(height:14),
       Row(children:[
         Expanded(child:OutlinedButton.icon(
           onPressed:()=>controller.chooseDate(context,ending:false),
@@ -249,12 +282,14 @@ class TeamWorkEventsPanel extends StatelessWidget {
         child:TextButton(onPressed:()=>controller.endDate.value=null,
           child:const Text('Clear ending date'))),
       const SizedBox(height:9),
-      const Text('ASSIGNED WORKERS',style:TextStyle(fontSize:11,color:cyNavy,
+      Text('ASSIGNED WORKERS · ${controller.selectedWorkers.length}',style:const TextStyle(fontSize:11,color:cyNavy,
         fontWeight:FontWeight.w900)),
       const SizedBox(height:7),
       for(final id in controller.workers)CheckboxListTile(
-        dense:true,contentPadding:EdgeInsets.zero,
-        value:controller.selectedWorkers.contains(id),
+        key:ValueKey('event_worker_$id'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:6),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
+        selectedTileColor:const Color(0xFFE9F7F1),activeColor:const Color(0xFF176A5C),
+        selected:controller.selectedWorkers.contains(id),value:controller.selectedWorkers.contains(id),
         onChanged:(_)=>controller.toggleMember(id),
         title:Text(controller.store.person(id).name,
           style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12)),
@@ -263,24 +298,30 @@ class TeamWorkEventsPanel extends StatelessWidget {
         controlAffinity:ListTileControlAffinity.leading,
       ),
       const SizedBox(height:9),
+      if(controller.editing.value?.hasDocument==true&&controller.pickedFile.value==null)
+        Padding(padding:const EdgeInsets.only(bottom:8),
+          child:Text('Keeping ${controller.editing.value!.documentName} unless you replace it.',
+            style:const TextStyle(color:cyMuted,fontSize:12))),
       OutlinedButton.icon(onPressed:()=>_guard(context,controller.chooseFile,
         success:'Document selected'),icon:const Icon(Icons.attach_file_rounded),
-        label:Text(controller.pickedFile.value?.name??'Attach document (optional)')),
+        label:Text(controller.pickedFile.value?.name??(controller.editing.value?.hasDocument==true?
+          'Replace document':'Attach document (optional)'),maxLines:2,overflow:TextOverflow.ellipsis)),
       const SizedBox(height:5),
-      const Text('PDF, DOC, DOCX, TXT, JPG or PNG; maximum 5 MB. Private to this Team.',
+      const Text('PDF, DOC, DOCX, TXT, JPG or PNG · 5 MB maximum',
         style:TextStyle(color:cyMuted,fontSize:10)),
       const SizedBox(height:15),
       SizedBox(width:double.infinity,child:FilledButton(
         key:const Key('save_work_event'),onPressed:controller.busy.value?null:()=>
-          _guard(context,controller.create,success:'Work event created. Team notified.'),
-        child:Text(controller.busy.value?'SAVING…':'PUBLISH EVENT & NOTIFY TEAM'))),
-    ]));
-  Widget _eventCard(BuildContext context,WorkEvent e)=>!controller.canViewPo||!e.canViewDetails?CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.title,style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy)),const SizedBox(height:8),Text("Start: "+_date(e.startDate))])):Container(
-    key:ValueKey('work_event_${e.id}'),
-    padding:const EdgeInsets.all(16),
-    decoration:BoxDecoration(color:Colors.white,
-      borderRadius:BorderRadius.circular(18),border:Border.all(color:cyLine)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          _guard(context,controller.save,success:controller.editing.value==null?
+            'Work event created. Team notified.':'Work event updated. Team notified.'),
+        child:Text(controller.busy.value?'SAVING…':controller.editing.value==null?
+          'PUBLISH EVENT & NOTIFY TEAM':'SAVE CHANGES & NOTIFY TEAM',textAlign:TextAlign.center))),
+    ]);
+  Widget _eventCard(BuildContext context,WorkEvent e)=>!controller.canViewPo||!e.canViewDetails?
+    CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(e.title,style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy)),
+      const SizedBox(height:8),Text('Start: ${_date(e.startDate)}')
+    ])):_panel(key:ValueKey('work_event_${e.id}'),children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(
           color:cyOrangeSoft,borderRadius:BorderRadius.circular(12)),
@@ -307,7 +348,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
         LinearProgressIndicator(value:(e.completedWorkerCount/e.requiredWorkerCount!).clamp(0.0,1.0).toDouble()),
         const SizedBox(height:12),
       ],
-      const Text('WORKERS ON THIS EVENT',style:TextStyle(fontSize:10,
+      Text('ASSIGNED WORKERS · ${e.memberIds.length}',style:const TextStyle(fontSize:10,
         color:cyMuted,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
       Wrap(spacing:6,runSpacing:6,children:[
@@ -324,6 +365,11 @@ class TeamWorkEventsPanel extends StatelessWidget {
       if(e.completed)Padding(padding:const EdgeInsets.only(top:10),
         child:Text('Ended: ${_date(e.endedAt)}',
           style:const TextStyle(fontSize:11,color:Color(0xFF188859),fontWeight:FontWeight.w800))),
+      if(controller.canCreate&&!e.completed&&!controller.composerOpen.value)
+        Padding(padding:const EdgeInsets.only(top:12),
+          child:OutlinedButton.icon(key:ValueKey('edit_work_event_${e.id}'),
+            onPressed:controller.busy.value?null:()=>controller.edit(e),
+            icon:const Icon(Icons.edit_outlined),label:const Text('Edit work event'))),
       if(controller.canFinish&&!e.completed&&e.requiredWorkerCount==null)Padding(padding:const EdgeInsets.only(top:12),
         child:SizedBox(width:double.infinity,child:OutlinedButton.icon(
           onPressed:(!e.canEnd||controller.busy.value)?null:()async{
@@ -345,7 +391,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
           icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFAF3531)),
           label:const Text('Delete permanently',
             style:TextStyle(color:Color(0xFFAF3531))))),
-    ]));
+    ]);
   Widget _datePill(String label,String date)=>Container(
     padding:const EdgeInsets.all(11),decoration:BoxDecoration(
       color:const Color(0xFFF0F8F5),borderRadius:BorderRadius.circular(12)),

@@ -102,7 +102,8 @@ class EngineerApproval {
     'approvedAt':approvedAt};
 }
 class AttendanceRoutingOptions {
-  const AttendanceRoutingOptions(this.companies,this.engineers,this.permanentWorkerIds);
+  const AttendanceRoutingOptions(this.companies,this.engineers,this.permanentWorkerIds,{this.workerIds});
+  final List<String>? workerIds;
   final List<String> companies,permanentWorkerIds;
   final Map<String,String> engineers;
 }
@@ -212,10 +213,10 @@ class WorkEvent {
   const WorkEvent({required this.id,required this.groupId,required this.teamId,
     required this.title,required this.description,required this.startDate,
     required this.createdAt,required this.createdByName,
-    required this.memberIds,this.endDate,this.endedAt,
+    required this.memberIds,this.endDate,this.endedAt,this.version,
     this.documentName,this.hasDocument=false,this.requiredWorkerCount,this.completedWorkerCount=0,this.canViewDetails=true,this.linkAttendance,this.teamName="",this.memberNames=const {}});
   final String id,groupId,teamId,title,description,startDate,createdAt,createdByName;
-  final String? endDate,endedAt,documentName;
+  final String? endDate,endedAt,documentName,version;
   final bool hasDocument,canViewDetails;
   final bool? linkAttendance;
   final String teamName;
@@ -235,7 +236,7 @@ class WorkEvent {
   factory WorkEvent.fromJson(Map<String,dynamic> j)=>WorkEvent(
     id:(j['id']??'').toString(),groupId:(j['groupId']??'').toString(),
     teamId:(j['teamId']??'').toString(),title:(j['title']??'').toString(),
-    description:(j['description']??'').toString(),
+    description:(j['description']??'').toString(),version:j['version']?.toString(),
     startDate:(j['startDate']??'').toString(),endDate:j['endDate']?.toString(),
     endedAt:j['endedAt']?.toString(),createdAt:(j['createdAt']??'').toString(),
     createdByName:(j['createdByName']??'').toString(),
@@ -243,7 +244,7 @@ class WorkEvent {
     documentName:j['documentName']?.toString(),hasDocument:j['hasDocument']==true,
     canViewDetails:j['canViewDetails']!=false,linkAttendance:j['canLinkAttendance'] as bool?,teamName:(j['teamName']??'').toString(),memberNames:Map<String,String>.from(j['memberNames'] as Map? ?? {}),requiredWorkerCount:(j['requiredWorkerCount'] as num?)?.toInt(),completedWorkerCount:(j['completedWorkerCount'] as num?)?.toInt()??0);
   Map<String,dynamic> toJson()=>{'id':id,'groupId':groupId,'teamId':teamId,
-    'title':title,'description':description,'startDate':startDate,
+    'title':title,'description':description,'startDate':startDate,'version':version,
     'endDate':endDate,'endedAt':endedAt,'createdAt':createdAt,
     'createdByName':createdByName,'memberIds':memberIds,
     'documentName':documentName,'hasDocument':hasDocument,'requiredWorkerCount':requiredWorkerCount,
@@ -340,7 +341,7 @@ class AppStore extends ChangeNotifier {
         person.id==id&&person.isActive&&!person.isDeleted&&!person.isAdmin)).toSet().toList();
   }
   String roomRole(WorkGroup g,String? teamId,String userId){
-    if(teamId==null)return g.teamAssignments.isEmpty?(isAdmin?'admin':g.roleOf(userId)):'';
+    if(teamId==null)return g.teamAssignments.isEmpty?(isAdmin&&userId==currentUserId?'admin':g.roleOf(userId)):'';
     final link=g.teamAssignments.where((x)=>x.teamId==teamId).firstOrNull;
     if(link==null)return '';
     if(isAdmin&&userId==currentUserId)return 'admin';
@@ -348,6 +349,16 @@ class AppStore extends ChangeNotifier {
     if(link.role!='auto')return link.role;
     final requested=person(userId).requestedRole;
     return ['member','supervisor','engineer'].contains(requested)?requested:'member';
+  }
+  List<String> attendanceWorkerIds(WorkGroup g,String? teamId){
+    final active={for(final p in people)if(p.isActive&&!p.isDeleted&&!p.isAdmin)p.id:p};
+    final role=g.teamAssignments.where((link)=>link.teamId==teamId).firstOrNull?.role;
+    return roomMemberIds(g,teamId).where((id){
+      final worker=active[id];
+      if(worker==null)return false;
+      final effectiveRole=teamId==null?g.roleOf(id):role=='auto'?worker.requestedRole:role;
+      return effectiveRole!='engineer';
+    }).toSet().toList();
   }
   bool canEnterTeam(WorkGroup g,String? teamId)=>isAdmin?
     (teamId==null?g.teamAssignments.isEmpty:g.teamAssignments.any((l)=>l.teamId==teamId)):
@@ -668,26 +679,40 @@ class AppStore extends ChangeNotifier {
   WorkEvent createWorkEvent({required String groupId,required String teamId,
     required String title,String description="",
     required DateTime startDate,DateTime? endDate,
-    required List<String> memberIds,String? documentName,int? requiredWorkerCount}){
+    required List<String> memberIds,String? documentName,int? requiredWorkerCount,WorkEvent? editing}){
     final g=group(groupId);
-    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can create Work Events.');
+    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can manage work events.');
     final ids=memberIds.toSet().toList();
     if(title.trim().length<3||ids.isEmpty||ids.any((id)=>
       !roomMemberIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)throw ArgumentError('End date must follow the start date.');
-    final target=requiredWorkerCount??ids.length;
-    if(target<1||target>ids.length)throw ArgumentError("PO manpower must not exceed assigned workers.");
-    final e=WorkEvent(requiredWorkerCount:target,id:newId(),groupId:groupId,teamId:teamId,
-      title:title.trim(),description:"",
+    final index=editing==null?-1:workEvents.indexWhere((e)=>e.id==editing.id&&e.groupId==groupId&&e.teamId==teamId);
+    if(editing!=null&&(index<0||workEvents[index].completed||workEvents[index].version!=editing.version)){
+      throw StateError('This work event changed or was completed. Refresh and try again.');
+    }
+    final current=index<0?null:workEvents[index];
+    final target=requiredWorkerCount??(current==null?ids.length:current.requiredWorkerCount);
+    if(target!=null&&(target<1||target>2147483647))throw ArgumentError('Enter a positive whole worker target.');
+    final e=WorkEvent(requiredWorkerCount:target,id:current?.id??newId(),groupId:groupId,teamId:teamId,
+      title:title.trim(),description:current?.description??'',version:newId(),
       startDate:dayKey(startDate),endDate:endDate==null?null:dayKey(endDate),
-      memberIds:ids,createdAt:DateTime.now().toIso8601String(),
-      createdByName:me.name,documentName:documentName,
-      hasDocument:documentName!=null);
-    workEvents.insert(0,e);
-    events.add(GroupEvent(id:newId(),groupId:groupId,teamId:teamId,
-      kind:'workevent',authorId:currentUserId,text:'Work event: ${e.title}',
-      timestamp:DateTime.now().toIso8601String(),referenceId:e.id));
-    changed();return e;
+      memberIds:ids,createdAt:current?.createdAt??DateTime.now().toIso8601String(),
+      createdByName:current?.createdByName??me.name,documentName:documentName??current?.documentName,
+      hasDocument:documentName!=null||current?.hasDocument==true);
+    final announcement='Work event: ${e.title}';
+    if(current==null){
+      workEvents.insert(0,e);
+      events.add(GroupEvent(id:newId(),groupId:groupId,teamId:teamId,
+        kind:'workevent',authorId:currentUserId,text:announcement,
+        timestamp:DateTime.now().toIso8601String(),referenceId:e.id));
+    }else{
+      workEvents[index]=e;
+      final post=events.indexWhere((item)=>item.referenceId==e.id&&item.kind=='workevent');
+      if(post>=0)events[post]=GroupEvent.fromJson({...events[post].toJson(),'text':announcement});
+      _refreshPoProgress();
+    }
+    changed();
+    return workEvents[index<0?0:index];
   }
   void _refreshPoProgress(){
     for(var i=0;i<workEvents.length;i++){
@@ -752,7 +777,7 @@ class AppStore extends ChangeNotifier {
   Future<AttendanceRoutingOptions> attendanceRouting(String groupId,String? teamId) async {
     final g=group(groupId);
     if(!canPublishTeam(g,teamId))throw StateError('Only Team Supervisor or Admin may publish.');
-    final ids=roomMemberIds(g,teamId).toSet();
+    final ids=attendanceWorkerIds(g,teamId).toSet();
     final companies=workNotices.where((n)=>n.groupId==groupId&&(n.teamId==null||n.teamId==teamId)||
       teamId!=null&&n.groupId==null&&n.teamId==teamId||
       n.groupId==null&&n.teamId==null&&n.memberIds.any(ids.contains)).map((n)=>n.company.trim())
@@ -760,7 +785,7 @@ class AppStore extends ChangeNotifier {
     final engineers={for(final m in g.members.where((m)=>m.role=='engineer'&&m.personId!=currentUserId))
       if(people.any((p)=>p.id==m.personId&&p.isActive&&!p.isDeleted&&!p.isAdmin))m.personId:person(m.personId).name};
     final permanent=teams.where((t)=>t.id==teamId).expand((t)=>t.permanentMemberIds).where(ids.contains).toSet().toList();
-    return AttendanceRoutingOptions(companies,engineers,permanent);
+    return AttendanceRoutingOptions(companies,engineers,permanent,workerIds:ids.toList());
   }
   Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
     {Map<String,double>? hours,Map<String,double>? overtimeHours,PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
@@ -770,8 +795,9 @@ class AppStore extends ChangeNotifier {
     if(!isAdmin&&(workplace?.trim().isNotEmpty??false))throw StateError('Only Admin can enter a workplace.');
     if(status.isEmpty)throw ArgumentError('Select attendance members');
     if(permit==null||!permit.isValid)throw StateError('Enter the permit number or scan a photo');
-    if(status.keys.any((id)=>!roomMemberIds(g,teamId).contains(id))){
-      throw StateError('Attendance contains an unassigned worker');
+    final expected=attendanceWorkerIds(g,teamId).toSet();
+    if(status.length!=expected.length||!expected.containsAll(status.keys)){
+      throw StateError('Mark each worker present or absent. Engineers only review attendance.');
     }
     if(workedUnderCompany!=null||reviewEngineerId!=null){
       final routes=await attendanceRouting(groupId,teamId);
@@ -780,16 +806,16 @@ class AppStore extends ChangeNotifier {
     }
     final cleanHours=<String,double>{};
     for(final item in status.entries){
-      final regular=hours?[item.key]??(overtimeHours==null?8.0:0.0);
+      if(!item.value){cleanHours[item.key]=0;continue;}
+      final regular=hours?[item.key]??8.0;
       final extra=overtimeHours?[item.key]??0.0;
       final raw=regular+extra;
       if(overtimeHours!=null&&(!regular.isFinite||!extra.isFinite||regular<0||regular>8||extra<0||extra>16||
-          (regular*2)%1!=0||(extra*2)%1!=0||(extra>0&&regular!=8)||(!item.value&&raw!=0))){
+          (regular*2)%1!=0||(extra*2)%1!=0||regular!=8)){
         throw ArgumentError('Enter valid regular and overtime hours separately.');
       }
-      if(!raw.isFinite||raw<0||raw>24)throw ArgumentError('Hours must be between 0 and 24');
-      final h=item.value?raw:0.0;
-      cleanHours[item.key]=h;
+      if(!raw.isFinite||raw<8||raw>24||raw*2%1!=0)throw ArgumentError('Enter one day plus 0–16 overtime hours.');
+      cleanHours[item.key]=raw;
     }
     if(workEventId!=null&&!workEvents.any((e)=>e.id==workEventId&&e.groupId==groupId&&e.teamId==teamId&&
       e.canLinkAttendance&&e.startDate.compareTo(dayKey(date))<=0&&dayKey(date).compareTo(dayKey(DateTime.now()))<=0))
