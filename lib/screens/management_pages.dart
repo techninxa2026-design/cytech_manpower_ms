@@ -47,7 +47,7 @@ class TeamDetail extends StatelessWidget{
               const SizedBox(height:4),
               Text('@'+store.person(id).username,style:const TextStyle(color:cyMuted,fontSize:11))
             ])),
-            const StatusPill('REGISTERED'),
+            StatusPill(team.leaderId==id?'TEAM LEADER':'REGISTERED'),
           ]))),
         if(store.isAdmin)...[
           const SizedBox(height:17),
@@ -100,7 +100,7 @@ class _TeamEditorState extends State<TeamEditor>{
     search=TextEditingController();
     members=(old?.memberIds??[]).toSet();
     permanentMembers=(old?.permanentMemberIds??[]).toSet();
-    leaderId=old?.leaderId;
+    leaderId=widget.store.people.any((p)=>p.id==old?.leaderId&&members.contains(p.id)&&p.isActive&&!p.isDeleted&&!p.isAdmin)?old?.leaderId:null;
     responsibleEngineerId=old?.permanentEngineerId;
   }
 

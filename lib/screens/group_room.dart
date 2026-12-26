@@ -842,6 +842,9 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       if(!mounted)return;
       setState((){
         routing=options;
+        for(final id in options.permanentWorkerIds){
+          if(status.containsKey(id)){status[id]=true;hours[id]=8.0;}
+        }
 
       });
     }catch(e){if(mounted)setState(()=>routingError=e.toString());}

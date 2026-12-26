@@ -55,10 +55,11 @@ void main(){
       for(var day=2;day>=0;day--){
         store.demoAs('admin');
         await store.postAttendance('group-1',DateTime.now().subtract(Duration(days:day)),
-          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',workEventId:event.id,reviewEngineerId:'sadia',
+          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',reviewEngineerId:'sadia',
           permit:evidence,hours:{'ayesha':day>0?8:0,'fahim':day==0?8:0},
           overtimeHours:{'ayesha':0,'fahim':day==0?1:0});
-        final report=store.attendance.firstWhere((a)=>a.workEventId==event.id);
+        final report=store.attendance.first;
+        expect(report.workEventId,isNull);
         expect(store.workEventsFor('group-1','team-1').single.completed,isFalse);
         store.demoAs('sadia'); // Engineer assigned to the other team in this group.
         expect(store.canApproveAttendance(report),isTrue);
@@ -75,7 +76,7 @@ void main(){
     }finally{store.dispose();}
   });
 
-  test('attendance routing reuses company, selects permanent workers and isolates selected engineer',()async{
+  test('attendance routing reuses company, identifies permanent workers and isolates selected engineer',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
       store.saveGroupTeams('group-1',[
