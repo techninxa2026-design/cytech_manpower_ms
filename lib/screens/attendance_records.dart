@@ -62,7 +62,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           ]),
         ])),
       const SizedBox(height:13),
-      if(through==null)SizedBox(width:double.infinity,child:OutlinedButton.icon(
+      if(through==null&&query.trim().isEmpty&&permitFilter=='all')SizedBox(width:double.infinity,child:OutlinedButton.icon(
         key:const Key('records_daily_print'),onPressed:()=>_printDay(date==null?null:dayKey(date!)),
         icon:const Icon(Icons.print_rounded),label:const Text('PRINT DAILY ATTENDANCE'))),
       const SizedBox(height:13),
@@ -125,7 +125,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           child:Row(children:[
             Expanded(child:Text(rows[i].date,style:const TextStyle(
               color:cyNavy,fontSize:14,fontWeight:FontWeight.w900))),
-            TextButton.icon(onPressed:()=>_printDay(rows[i].date),
+            if(query.trim().isEmpty&&permitFilter=='all')TextButton.icon(onPressed:()=>_printDay(rows[i].date),
               icon:const Icon(Icons.print_outlined,size:17),label:const Text('Print day')),
           ])),
         Padding(padding:const EdgeInsets.only(bottom:9),

@@ -9,9 +9,10 @@ import '../core/production_app_store.dart';
 
 class AttendanceDownloadPage extends StatefulWidget {
   const AttendanceDownloadPage({super.key,required this.store,this.groupId,this.teamId,
-    this.initialDay,this.initialEnd,this.query='',this.permitFilter='all'});
+    this.initialDay,this.initialEnd,this.engineerApproved,this.query='',this.permitFilter='all'});
   final AppStore store;
   final String? groupId,teamId,initialDay,initialEnd;
+  final bool? engineerApproved;
   final String query,permitFilter;
   @override State<AttendanceDownloadPage> createState()=>_AttendanceDownloadPageState();
 }
@@ -48,7 +49,8 @@ class _AttendanceDownloadPageState extends State<AttendanceDownloadPage> {
       if(!sameAccount)throw StateError('Account changed');
       final filtered=source.where((a)=>AttendanceSelection.allowed(store,a)&&
         AttendanceSelection.matches(store,a,from:from,through:through,groupId:widget.groupId,
-          teamId:widget.teamId,query:widget.query,permitFilter:widget.permitFilter)).toList()
+          teamId:widget.teamId,query:widget.query,permitFilter:widget.permitFilter,
+          engineerApproved:widget.engineerApproved)).toList()
         ..sort((a,b){
           final date=a.date.compareTo(b.date);
           if(date!=0)return date;
@@ -117,6 +119,7 @@ class _AttendanceDownloadPageState extends State<AttendanceDownloadPage> {
                 OutlinedButton.icon(key:const Key('report_range'),onPressed:saving?null:()=>choose(true),
                   icon:const Icon(Icons.date_range,size:18),label:const Text('Date range')),
               ]),
+              if(widget.engineerApproved!=null)Text(widget.engineerApproved!?'Approved by you':'Awaiting your approval'),
               if(widget.query.trim().isNotEmpty)Text('Search • '+widget.query.trim()),
               if(widget.permitFilter!='all')Text(widget.permitFilter=='verified'?'Permit available':'Missing permit'),
             ])),

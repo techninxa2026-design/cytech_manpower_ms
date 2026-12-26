@@ -7,6 +7,8 @@ import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 import '../core/payroll.dart';
 import 'attendance_records.dart';
+import '../core/attendance_selection.dart';
+import 'attendance_download.dart';
 import 'attendance_approval_widgets.dart';
 
 class EngineerApprovalsCenter extends StatefulWidget{
@@ -24,10 +26,8 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
     final issues=s.engineerIssues;
     final po=s.workEvents.where((e)=>s.canReviewGroup(e.groupId)&&e.canViewDetails).toList()..sort((a,b)=>b.startDate.compareTo(a.startDate));
     final q=search.trim().toLowerCase();
-    final visible=(completed?approved:pending).where((a)=>[
-      a.date,a.workplace,a.workedUnderCompany,a.reviewEngineerName,attendanceGroupName(s,a),a.permit?.code??'',a.publisherName.isNotEmpty?a.publisherName:s.person(a.authorId).name,
-      ...a.present.keys.map((id)=>a.memberNames[id]??s.person(id).name)
-    ].any((x)=>x.toLowerCase().contains(q))).toList();
+    final visible=(completed?approved:pending)
+      .where((a)=>AttendanceSelection.matches(s,a,query:search)).toList();
     return ListView(key:const Key('engineer_approval_list'),padding:const EdgeInsets.fromLTRB(17,6,17,110),children:[
       CyCard(color:cyNavy,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Row(children:[
@@ -98,6 +98,11 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             const SizedBox(height:8),Text(issue.text),
           ]))),
       ]else...[
+      OutlinedButton.icon(key:const Key('approval_download'),
+        icon:const Icon(Icons.download_outlined),
+        label:Text(completed?'Download approved reports':'Download pending reports'),
+        onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>AttendanceDownloadPage(
+          store:s,initialDay:visible.firstOrNull?.date,query:search,engineerApproved:completed)))),
       SectionTitle(completed?'Approval history':'Awaiting your approval',action:visible.length.toString()+' RECORDS'),
       if(visible.isEmpty)EmptyPanel(title:search.isNotEmpty?'No matching notices':
         completed?'No approvals yet':'No pending approvals',

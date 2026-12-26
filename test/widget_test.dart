@@ -1199,6 +1199,7 @@ void main(){
     await tester.tap(find.byKey(const Key('dock_5')));await tester.pumpAndSettle();
     expect(find.text('Approvals'),findsWidgets);
     expect(find.byKey(const Key('approval_pending_tab')),findsOneWidget);
+    expect(find.byKey(const Key('approval_download')),findsOneWidget);
     final review=find.byKey(ValueKey('engineer_review_'+report.id));
     await tester.scrollUntilVisible(review,180,scrollable:find.descendant(
       of:find.byKey(const Key('engineer_approval_list')),matching:find.byType(Scrollable)).first);
@@ -1262,6 +1263,8 @@ void main(){
       expect(csv,isNot(contains('2026-12-09')));
       expect(csv,isNot(contains('2026-12-12')));
       store.demoAs('fahim');
+      expect(AttendanceSelection.matches(store,rows.first,engineerApproved:false),isTrue);
+      expect(AttendanceSelection.matches(store,rows.first,engineerApproved:true),isFalse);
       final pdf=await DailyAttendancePdf.buildSelection(store,rows,'2026-12-10 to 2026-12-11');
       expect(String.fromCharCodes(pdf.take(5)),'%PDF-');
       store.demoAs('ayesha');

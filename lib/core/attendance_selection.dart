@@ -12,7 +12,9 @@ class AttendanceSelection {
       (store.isAdmin || report.authorId==store.currentUserId || report.reviewEngineerId==store.currentUserId);
 
   static bool matches(AppStore store, AttendanceReport a, {String? from, String? through,
-      String? groupId, String? teamId, String query='', String permitFilter='all'}) {
+      String? groupId, String? teamId, String query='', String permitFilter='all',bool? engineerApproved}) {
+    if (engineerApproved!=null && (a.reviewEngineerId!=store.currentUserId ||
+        !store.canReviewGroup(a.groupId) || a.approvals.containsKey(store.currentUserId)!=engineerApproved)) return false;
     if (from!=null && (a.date.compareTo(from)<0 || a.date.compareTo(through??from)>0)) return false;
     if (groupId!=null && a.groupId!=groupId || teamId!=null && a.teamId!=teamId) return false;
     final hasNumber=RegExp(r'^[0-9]{5}$').hasMatch(a.permit?.code??'');
