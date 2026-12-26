@@ -248,11 +248,13 @@ class TeamWorkEventsPanel extends StatelessWidget {
       Text(n,style:TextStyle(fontSize:25,fontWeight:FontWeight.w900,color:color)),
       Text(label,style:TextStyle(fontSize:9,fontWeight:FontWeight.w800,color:color))
     ]));
-  Widget _composer(BuildContext context)=>Container(
-    margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(16),
-    decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(18),
-      border:Border.all(color:cyLine)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Widget _panel({Key? key,EdgeInsets margin=EdgeInsets.zero,required List<Widget> children})=>Card(
+    key:key,margin:margin,color:Colors.white,elevation:0,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:cyLine)),
+    child:Padding(padding:const EdgeInsets.all(16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
+  Widget _composer(BuildContext context)=>_panel(
+    margin:const EdgeInsets.only(top:12),children:[
       Text(controller.editing.value==null?'DECLARE NEW WORK':'EDIT WORK EVENT',style:const TextStyle(color:cyNavy,
         fontWeight:FontWeight.w900,fontSize:16)),
       const SizedBox(height:12),
@@ -284,8 +286,10 @@ class TeamWorkEventsPanel extends StatelessWidget {
         fontWeight:FontWeight.w900)),
       const SizedBox(height:7),
       for(final id in controller.workers)CheckboxListTile(
-        key:ValueKey('event_worker_$id'),dense:true,contentPadding:EdgeInsets.zero,
-        value:controller.selectedWorkers.contains(id),
+        key:ValueKey('event_worker_$id'),dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:6),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
+        selectedTileColor:const Color(0xFFE9F7F1),activeColor:const Color(0xFF176A5C),
+        selected:controller.selectedWorkers.contains(id),value:controller.selectedWorkers.contains(id),
         onChanged:(_)=>controller.toggleMember(id),
         title:Text(controller.store.person(id).name,
           style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12)),
@@ -312,13 +316,12 @@ class TeamWorkEventsPanel extends StatelessWidget {
             'Work event created. Team notified.':'Work event updated. Team notified.'),
         child:Text(controller.busy.value?'SAVING…':controller.editing.value==null?
           'PUBLISH EVENT & NOTIFY TEAM':'SAVE CHANGES & NOTIFY TEAM',textAlign:TextAlign.center))),
-    ]));
-  Widget _eventCard(BuildContext context,WorkEvent e)=>!controller.canViewPo||!e.canViewDetails?CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(e.title,style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy)),const SizedBox(height:8),Text("Start: "+_date(e.startDate))])):Container(
-    key:ValueKey('work_event_${e.id}'),
-    padding:const EdgeInsets.all(16),
-    decoration:BoxDecoration(color:Colors.white,
-      borderRadius:BorderRadius.circular(18),border:Border.all(color:cyLine)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    ]);
+  Widget _eventCard(BuildContext context,WorkEvent e)=>!controller.canViewPo||!e.canViewDetails?
+    CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(e.title,style:const TextStyle(fontWeight:FontWeight.w900,color:cyNavy)),
+      const SizedBox(height:8),Text('Start: ${_date(e.startDate)}')
+    ])):_panel(key:ValueKey('work_event_${e.id}'),children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(
           color:cyOrangeSoft,borderRadius:BorderRadius.circular(12)),
@@ -388,7 +391,7 @@ class TeamWorkEventsPanel extends StatelessWidget {
           icon:const Icon(Icons.delete_forever_rounded,color:Color(0xFFAF3531)),
           label:const Text('Delete permanently',
             style:TextStyle(color:Color(0xFFAF3531))))),
-    ]));
+    ]);
   Widget _datePill(String label,String date)=>Container(
     padding:const EdgeInsets.all(11),decoration:BoxDecoration(
       color:const Color(0xFFF0F8F5),borderRadius:BorderRadius.circular(12)),
