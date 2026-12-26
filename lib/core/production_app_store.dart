@@ -498,6 +498,29 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   @override void postMessage(String groupId,String text,{String? teamId}) =>
       _background(() => api.request('POST', '/groups/$groupId/messages',
         body:{'text':text,'teamId':teamId}));
+  Future<List<AttendanceReport>> reportsForDates(String from,String through,{
+      String? groupId,String? teamId})async{
+    final generation=_sessionGeneration;
+    final path=Uri(path:'/attendance/reports',queryParameters:{
+      'fromDate':from,'toDate':through,if(groupId!=null)'groupId':groupId,if(teamId!=null)'teamId':teamId
+    });
+    final response=await api.request('GET',path.toString()) as Map;
+    if(generation!=_sessionGeneration)throw StateError('Session changed. Reopen the report.');
+    return (response['attendance'] as List).map((item)=>
+      AttendanceReport.fromJson(Map<String,dynamic>.from(item as Map))).toList();
+  }
+
+  Future<String> scanAttendancePermit(String groupId,String? teamId,String path) async {
+    final response=await api.multipart('/attendance/scan',{
+      'groupId':groupId,if(teamId!=null)'teamId':teamId
+    },fileField:'permit',filePath:path);
+    if(response is! Map||response['valid']!=true||response['code'] is! String||
+        !RegExp(r'^[0-9]{5}$').hasMatch(response['code'] as String)){
+      throw StateError('Unable to read the permit number.');
+    }
+    return response['code'] as String;
+  }
+
   @override Future<AttendanceRoutingOptions> attendanceRouting(String groupId,String? teamId) async {
     final data=await api.request('GET','/groups/$groupId/attendance-routing'+(teamId==null?'':'?teamId=$teamId')) as Map;
     return AttendanceRoutingOptions(List<String>.from(data['companies'] as List),

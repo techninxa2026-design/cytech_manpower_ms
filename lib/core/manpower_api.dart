@@ -74,8 +74,10 @@ class ManpowerApi {
       if (!await file.exists()) {
         throw ManpowerApiException(0, 'Selected image is no longer available. Choose it again.');
       }
-      if (await file.length() > 5 * 1024 * 1024) {
-        throw ManpowerApiException(0, 'Images must be 5 MB or smaller.');
+      final permit=entry.key=='permit'&&(path=='/attendance/scan'||path=='/attendance/publish');
+      final limitMb=permit?20:5;
+      if (await file.length() > limitMb * 1024 * 1024) {
+        throw ManpowerApiException(0, 'Images must be $limitMb MB or smaller.');
       }
       final header = await file.openRead(0, 12)
           .fold<List<int>>(<int>[], (a, b) => a..addAll(b));

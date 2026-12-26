@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:image_picker/image_picker.dart' show XFile;
+import 'package:cytech_mms/core/attendance_selection.dart';
+import 'package:cytech_mms/screens/work_permit_field.dart';
+import 'package:cytech_mms/screens/attendance_download.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -996,7 +1001,64 @@ void main(){
     expect(find.text('Enter 5 permit digits'),findsOneWidget);
   });
 
-  testWidgets('attendance accepts mixed status after marking remaining workers absent',(tester)async{
+  testWidgets('a photo fills the five-digit field and replacing it never leaves a stale number',(tester)async{
+    final photo=XFile.fromData(Uint8List.fromList(img.encodePng(img.Image(width:20,height:20))),
+      name:'permit.png',mimeType:'image/png');
+    var code='',valid=true;
+    final busy=<bool>[];
+    await tester.pumpWidget(MaterialApp(theme:cytechTheme(),home:Scaffold(body:ListView(children:[
+      WorkPermitField(pickImage:(_)async=>photo,
+        scanPhoto:(_)async=>valid?'01234':'bad',
+        onBusy:busy.add,onChanged:(scan)=>code=scan?.code??'')
+    ]))));
+    final gallery=find.byKey(const Key('permit_gallery'));
+    final field=find.byKey(const Key('permit_number'));
+    await tester.tap(gallery);
+    await tester.pumpAndSettle();
+    expect(busy,[true,false]);
+    expect(code,'01234');
+    expect(tester.widget<TextFormField>(field).controller!.text,'01234');
+    expect(find.byKey(const Key('remove_permit_photo')),findsOneWidget);
+    valid=false;
+    await tester.ensureVisible(gallery);
+    await tester.tap(gallery);
+    await tester.pumpAndSettle();
+    expect(code,isEmpty);
+    expect(tester.widget<TextFormField>(field).controller!.text,isEmpty);
+    expect(find.byKey(const Key('remove_permit_photo')),findsNothing);
+    await tester.enterText(field,'12345');
+    expect(tester.widget<TextFormField>(field).controller!.text,'12345');
+  });
+
+  testWidgets('permanent workers start checked and can be marked absent',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    tester.view.physicalSize=const Size(390,2100);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    try{
+      store.saveGroupTeams('group-1',[
+        GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14')
+      ]);
+      final i=store.teams.indexWhere((t)=>t.id=='team-1'),team=store.team('team-1');
+      store.teams[i]=CrewTeam(id:team.id,name:team.name,description:team.description,
+        memberIds:team.memberIds,permanentMemberIds:['rafi']);
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),home:
+        AttendanceEditor(store:store,groupId:'group-1',teamId:'team-1')));
+      await tester.pumpAndSettle();
+      final check=find.byKey(const ValueKey('attendance_rafi'));
+      expect(tester.widget<CheckboxListTile>(check).value,isTrue);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(check).value,isFalse);
+      expect(find.byKey(const Key('overtime_value_rafi')),findsNothing);
+    }finally{
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
+  });
+
+  testWidgets('checked means present and unchecked means absent without any extra selection',(tester)async{
     final store=AppStore();await store.initialize();store.enter(username:'ayesha');
     tester.view.physicalSize=const Size(390,1800);
     tester.view.devicePixelRatio=1;
@@ -1010,17 +1072,28 @@ void main(){
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('attendance_fahim')),findsNothing);
       expect(find.byKey(const ValueKey('attendance_nabila')),findsNothing);
-      expect(find.byType(SegmentedButton<bool>),findsWidgets);
+      final check=find.byKey(const ValueKey('attendance_ayesha'));
+      expect(tester.widget<CheckboxListTile>(check).value,isFalse);
+      expect(tester.widget<CheckboxListTile>(find.byKey(const ValueKey('attendance_rafi'))).value,isFalse);
       await tester.enterText(find.byKey(const Key('permit_number')),'01234');
-      await tester.tap(find.descendant(of:find.byKey(const ValueKey('attendance_ayesha')),matching:find.text('Present')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('mark_remaining_absent')));
+      expect(tester.widget<FilledButton>(find.byKey(const Key('publish_attendance'))).onPressed,isNotNull);
+      await tester.tap(check);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('mark_remaining_absent')),findsNothing);
+      final extra=find.byKey(const Key('overtime_value_ayesha'));
+      await tester.enterText(extra,'2.5');
+      await tester.pumpAndSettle();
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(extra,findsNothing);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(extra).controller!.text,isEmpty);
       expect(find.byKey(const Key('overtime_value_ayesha')),findsOneWidget);
       await tester.tap(find.byKey(const Key('publish_attendance')));
       await tester.pumpAndSettle();
       expect(store.attendance.first.present,{'ayesha':true,'rafi':false});
+      expect(store.attendance.first.hoursFor('ayesha'),8);
       expect(store.attendance.first.hoursFor('rafi'),0);
     }finally{
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1147,6 +1220,77 @@ void main(){
     expect(store.engineerApprovedAttendance.any((a)=>a.id==report.id),isTrue);
   });
 
+  test('scan and date range requests use the team scope and preserve leading zeros',()async{
+    final api=_RecordingManpowerApi()..token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      expect(await store.scanAttendancePermit('g','t','/photo.jpg'),'01234');
+      expect(api.permitUpload,{'groupId':'g','teamId':'t','permit':'/photo.jpg'});
+      final rows=await store.reportsForDates('2026-12-10','2026-12-11',groupId:'g',teamId:'t');
+      expect(api.reportQuery,{'groupId':'g','teamId':'t','fromDate':'2026-12-10','toDate':'2026-12-11'});
+      expect(rows.single.memberNames['w'],'Ana');
+      expect(rows.single.present['w'],isFalse);
+    }finally{store.dispose();}
+  });
+
+  test('inclusive range keeps both teams, skips replaced data and protects downloads',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      AttendanceReport row(String date,String team,{bool replaced=false})=>AttendanceReport(
+        id:team+date+replaced.toString(),groupId:'group-1',groupName:'Plant',teamId:team,teamName:team,
+        date:date,authorId:'ayesha',createdAt:date+'T10:00:00',reviewEngineerId:'fahim',
+        permit:const PermitEvidence(code:'01234',imagePath:'/api/image',scannedAt:'2026-12-01T12:00:00'),
+        present:{'ayesha':true,'rafi':false},memberNames:{'ayesha':'=Test, "A"','rafi':'Rafi'},
+        hours:{'ayesha':10.5,'rafi':9},isSuperseded:replaced);
+      final sample=[row('2026-12-09','A'),row('2026-12-10','A',replaced:true),
+        row('2026-12-10','A'),row('2026-12-10','B'),row('2026-12-11','A'),row('2026-12-12','A')];
+      List<AttendanceReport> select({String? end,String? team})=>sample.where((a)=>
+        AttendanceSelection.allowed(store,a)&&AttendanceSelection.matches(store,a,from:'2026-12-10',
+          through:end,teamId:team,groupId:'group-1',permitFilter:'verified',query:'01234')).toList();
+      expect(select().length,2);
+      expect(select(team:'B').length,1);
+      expect(select(end:'2026-12-09'),isEmpty);
+      final rows=select(end:'2026-12-11');
+      expect(rows.length,3);
+      final csv=utf8.decode(AttendanceSelection.csv(store,rows));
+      expect(csv.trim().split('\r\n').length,7);
+      expect(csv,contains("'=Test,"));
+      expect(csv,contains('""A""'));
+      expect(csv,contains('Absent,0,0,0,0,"01234"'));
+      expect(csv,contains('Present,1,8,2.5,10.5'));
+      expect(csv,isNot(contains('2026-12-09')));
+      expect(csv,isNot(contains('2026-12-12')));
+      store.demoAs('fahim');
+      final pdf=await DailyAttendancePdf.buildSelection(store,rows,'2026-12-10 to 2026-12-11');
+      expect(String.fromCharCodes(pdf.take(5)),'%PDF-');
+      store.demoAs('ayesha');
+      expect(AttendanceSelection.csv(store,rows),isNotEmpty);
+      store.demoAs('rafi');
+      expect(()=>AttendanceSelection.csv(store,rows),throwsStateError);
+      await expectLater(DailyAttendancePdf.buildSelection(store,rows,'2026-12-10 to 2026-12-11'),throwsStateError);
+    }finally{store.dispose();}
+  });
+
+  testWidgets('date range preview lists matching reports with PDF and CSV actions',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      await store.postAttendance('group-1',DateTime(2026,11,22),{'ayesha':true,'rafi':false},permit:evidence);
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),home:AttendanceDownloadPage(
+        store:store,groupId:'group-1',initialDay:'2026-11-21',initialEnd:'2026-11-22',query:'16385')));
+      await tester.pumpAndSettle();
+      expect(find.text('2026-11-21 to 2026-11-22'),findsOneWidget);
+      expect(find.text('1 current report'),findsOneWidget);
+      expect(find.byKey(const Key('report_pdf')),findsOneWidget);
+      expect(find.byKey(const Key('report_csv')),findsOneWidget);
+      expect(find.byKey(const Key('report_day')),findsOneWidget);
+      expect(find.byKey(const Key('report_range')),findsOneWidget);
+    }finally{
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
+  });
+
   test('daily attendance export selects latest reports, date and group and includes permit appendix',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     final image=img.Image(width:100,height:140);
@@ -1241,6 +1385,13 @@ class _RecordingManpowerApi extends ManpowerApi {
   Map<String,dynamic>? lastPermanentRequest;
   String? lastEventPath;
   Map<String,String>? lastEventFields;
+  Map<String,String>? permitUpload,reportQuery;
+  @override Future<dynamic> multipart(String path,Map<String,String> fields,
+      {required String fileField,required String filePath})async{
+    expect(path,'/attendance/scan');
+    permitUpload={...fields,fileField:filePath};
+    return {'valid':true,'code':'01234'};
+  }
 
   @override
   Future<dynamic> multipartWorkEvent(String path,Map<String,String> fields,
@@ -1263,6 +1414,12 @@ class _RecordingManpowerApi extends ManpowerApi {
 
   @override
   Future<dynamic> request(String method,String path,{Object? body}) async {
+    if(method=='GET'&&path.startsWith('/attendance/reports?')){
+      reportQuery=Uri.parse(path).queryParameters;
+      return {'attendance':[{'id':'r','groupId':'g','teamId':'t','authorId':'admin-1',
+        'date':'2026-12-10','createdAt':'2026-12-10T12:00:00','isSuperseded':false,
+        'present':{'w':false},'memberNames':{'w':'Ana'}}]};
+    }
     if(method=='GET'&&path=='/bootstrap'){
       bootstrapCalls++;
       if(failNextBootstrap){
