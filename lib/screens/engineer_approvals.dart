@@ -123,7 +123,7 @@ class _EngineerApprovalsCenterState extends State<EngineerApprovalsCenter>{
             StatusPill(a.permit==null?'LEGACY · NO PERMIT':'PTW '+a.permit!.code),
             StatusPill(a.presentCount.toString()+' present',tint:const Color(0xFF138457),background:const Color(0xFFE7F8EF)),
             StatusPill(a.absentCount.toString()+' absent',tint:const Color(0xFFB63D3D),background:const Color(0xFFFFECEB)),
-            StatusPill(hourLabel(a.totalHours-a.totalOvertime)+'h regular · '+hourLabel(a.totalOvertime)+'h OT'),
+            StatusPill(a.daysLabel+' + '+hourLabel(a.totalOvertime)+'h OT'),
           ]),
           const SizedBox(height:11),
           AttendanceApprovalSummary(store:s,reportId:a.id,compact:true),

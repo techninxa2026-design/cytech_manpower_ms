@@ -69,7 +69,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
           const SizedBox(height:17),
           Row(children:[
             Expanded(child:_stat(rows.length.toString(),'REPORTS')),
-            Expanded(child:_stat(hourLabel(effective.fold<double>(0,(sum,a)=>sum+a.totalHours))+'h','WORKED')),
+            Expanded(child:_stat(effective.fold<int>(0,(sum,a)=>sum+a.fullDays).toString(),'DAYS')),
             Expanded(child:_stat(hourLabel(effective.fold<double>(0,(sum,a)=>sum+a.totalOvertime))+'h','OVERTIME')),
           ]),
         ])),
@@ -109,7 +109,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
         onChanged:(v)=>setState(()=>group=v??'all')),
       const SizedBox(height:9),
       Wrap(spacing:7,runSpacing:5,children:[
-        for(final item in [('all','All permits'),('verified','Verified scan'),('missing','Missing / legacy')])
+        for(final item in [('all','All permits'),('verified','Permit available'),('missing','Missing / legacy')])
           ChoiceChip(label:Text(item.$2),selected:permitFilter==item.$1,
             onSelected:(_)=>setState(()=>permitFilter=item.$1)),
       ]),
@@ -153,7 +153,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
     },
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
-          if(proof!=null&&verified)ClipRRect(borderRadius:BorderRadius.circular(9),
+          if(proof!=null&&proof.imagePath.isNotEmpty&&verified)ClipRRect(borderRadius:BorderRadius.circular(9),
             child:Image.file(File(proof.imagePath),width:44,height:55,fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined)))
           else const Icon(Icons.description_outlined,color:cyMuted,size:34),
@@ -176,7 +176,7 @@ class _AttendanceRecordsCenterState extends State<AttendanceRecordsCenter>{
             background:const Color(0xFFE7F8EF)),
           StatusPill(a.absentCount.toString()+' absent',tint:const Color(0xFFB63D3D),
             background:const Color(0xFFFFECEB)),
-          StatusPill(hourLabel(a.totalHours)+'h · '+hourLabel(a.totalOvertime)+'h OT'),
+          StatusPill(a.daysLabel+' + '+hourLabel(a.totalOvertime)+'h OT'),
           StatusPill(effective?'CURRENT':'SUPERSEDED',tint:cyNavy,background:cyCanvas),
         ]),
         const SizedBox(height:10),
@@ -213,20 +213,20 @@ class AttendanceRecordDetail extends StatelessWidget{
           Text('Published: '+a.createdAt.replaceFirst('T',' ').split('.').first,
             style:const TextStyle(color:Colors.white70,fontSize:11)),
         ])),
-        const SectionTitle('Engineer approval'),
+        const SectionTitle('Report status'),
         AttendanceApprovalSummary(store:store,reportId:a.id),
         const SectionTitle('Work Permit'),
         CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           if(proof!=null)...[
-            const Text('EXTRACTED PERMIT CODE',style:TextStyle(color:cyMuted,fontSize:10,fontWeight:FontWeight.w900)),
+            const Text('PERMIT NUMBER',style:TextStyle(color:cyMuted,fontSize:10,fontWeight:FontWeight.w900)),
             const SizedBox(height:5),
             SelectableText(proof.code,style:const TextStyle(color:cyNavy,fontSize:27,
               fontWeight:FontWeight.w900,letterSpacing:2)),
-            Text('Scanned: '+proof.scannedAt.replaceFirst('T',' ').split('.').first,
+            Text('Recorded: '+proof.scannedAt.replaceFirst('T',' ').split('.').first,
               style:const TextStyle(color:cyMuted,fontSize:10)),
             const SizedBox(height:10),
           ],
-          if(proof!=null&&verified)...[
+          if(proof!=null&&proof.imagePath.isNotEmpty&&verified)...[
             const StatusPill('VERIFIED SCAN',tint:Color(0xFF138457),background:Color(0xFFE7F8EF)),
             const SizedBox(height:9),
             InkWell(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>
@@ -237,7 +237,7 @@ class AttendanceRecordDetail extends StatelessWidget{
             const SizedBox(height:6),
             const Text('Tap image for full-page pinch-to-zoom',
               style:TextStyle(color:cyOrange,fontWeight:FontWeight.w800,fontSize:11)),
-          ]else InfoBanner(proof==null?'Legacy attendance: no work permit was required at publication.':
+          ]else if(proof==null||proof.imagePath.isNotEmpty) InfoBanner(proof==null?'Legacy attendance: no work permit was required at publication.':
             'The saved photo is missing or unavailable on this device.',
             icon:Icons.warning_amber_rounded,color:const Color(0xFFB63D3D)),
         ])),
@@ -247,7 +247,7 @@ class AttendanceRecordDetail extends StatelessWidget{
             background:const Color(0xFFE7F8EF)),
           StatusPill(a.absentCount.toString()+' ABSENT',tint:const Color(0xFFB63D3D),
             background:const Color(0xFFFFECEB)),
-          StatusPill(hourLabel(a.totalHours)+'h worked'),
+          StatusPill(a.daysLabel),
           StatusPill(hourLabel(a.totalOvertime)+'h OT'),
         ]),
         const SizedBox(height:11),
@@ -263,7 +263,7 @@ class AttendanceRecordDetail extends StatelessWidget{
             ]),
             const Divider(height:21),
             Wrap(spacing:8,runSpacing:6,children:[
-              StatusPill(hourLabel(a.hoursFor(entry.key))+'h WORKED',tint:cyNavy,background:cyCanvas),
+              if(entry.value&&a.hoursFor(entry.key)<8)StatusPill(hourLabel(a.hoursFor(entry.key))+'h WORKED',tint:cyNavy,background:cyCanvas),
               StatusPill(a.hoursFor(entry.key)>=8?'1 DAY':entry.value?'PARTIAL SHIFT':'NO SHIFT',
                 tint:cyNavy,background:cyCanvas),
               if(a.overtimeFor(entry.key)>0)StatusPill('+'+hourLabel(a.overtimeFor(entry.key))+'h OT'),
