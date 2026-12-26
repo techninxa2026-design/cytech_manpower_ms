@@ -502,7 +502,8 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     final data=await api.request('GET','/groups/$groupId/attendance-routing'+(teamId==null?'':'?teamId=$teamId')) as Map;
     return AttendanceRoutingOptions(List<String>.from(data['companies'] as List),
       {for(final e in data['engineers'] as List)e['id'].toString():e['name'].toString()},
-      List<String>.from(data['permanentWorkerIds'] as List));
+      List<String>.from(data['permanentWorkerIds'] as List),
+      workerIds:data['workerIds']==null?null:List<String>.from(data['workerIds'] as List));
   }
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
       {Map<String,double>? hours,Map<String,double>? overtimeHours, PermitEvidence? permit,String? teamId,String? workEventId,String? workedUnderCompany,String? reviewEngineerId,String? workplace}) async {
@@ -511,7 +512,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     }
     if(!canPublishTeam(group(groupId),teamId))throw StateError('Only Team Supervisor or Admin may publish.');
     final members = status.entries.map((entry) {
-      final regular=entry.value?(hours?[entry.key]??(overtimeHours==null?8.0:0.0)):0.0;
+      final regular=entry.value?(hours?[entry.key]??8.0):0.0;
       final extra=entry.value?(overtimeHours?[entry.key]??0.0):0.0;
       if(overtimeHours!=null&&(!regular.isFinite||!extra.isFinite||regular<0||regular>8||extra<0||extra>16||
           (regular*2)%1!=0||(extra*2)%1!=0||(extra>0&&regular!=8)))throw ArgumentError('Invalid regular or overtime hours.');
@@ -678,21 +679,28 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   Future<void> createWorkEventRemote({
     required String groupId,required String teamId,required String title,
     String description="",required DateTime startDate,DateTime? endDate,
-    required List<String> memberIds,Uint8List? documentBytes,String? documentName,int? requiredWorkerCount
+    required List<String> memberIds,Uint8List? documentBytes,String? documentName,int? requiredWorkerCount,
+    WorkEvent? editing
   }) async {
     final members=memberIds.toSet().toList();
     final g=group(groupId);
-    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can create Work Events.');
+    if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can manage work events.');
+    if(editing!=null&&(editing.groupId!=groupId||editing.teamId!=teamId||editing.completed||editing.version==null)){
+      throw StateError('Refresh the event before editing it.');
+    }
     if(title.trim().length<3||members.isEmpty||
        members.any((id)=>!roomMemberIds(g,teamId).contains(id)))
       throw ArgumentError('Provide a title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)
       throw ArgumentError('End date cannot precede start date.');
-    await _submit(()=>api.multipartWorkEvent('/groups/$groupId/teams/$teamId/work-events',{
+    final path='/groups/$groupId/teams/$teamId/work-events';
+    await _submit(()=>api.multipartWorkEvent(editing==null?path:'$path/${editing.id}/edit',{
+      if(editing!=null)'version':editing.version!,
       'title':title.trim(),
       'startDate':dayKey(startDate),
       if(endDate!=null)'endDate':dayKey(endDate),
-      'memberIdsJson':jsonEncode(members),'requiredWorkerCount':(requiredWorkerCount??members.length).toString()
+      'memberIdsJson':jsonEncode(members),
+      if(requiredWorkerCount!=null)'requiredWorkerCount':requiredWorkerCount.toString()
     },documentBytes:documentBytes,documentName:documentName));
   }
 

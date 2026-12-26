@@ -801,9 +801,9 @@ class AttendanceEditor extends StatefulWidget{
 }
 class _AttendanceEditorState extends State<AttendanceEditor>{
   DateTime date=DateTime.now();
-  late final Map<String,bool?> status;
-  late final Map<String,double> hours;
-  late final Map<String,double> overtime;
+  final status=<String,bool?>{};
+  final hours=<String,double>{};
+  final overtime=<String,double>{};
   final invalidOvertime=<String>{};
   final overtimeFields=<String,TextEditingController>{};
   void adjustOvertime(String id,double delta) {
@@ -828,11 +828,6 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   bool publishing=false;
   @override void initState(){
     super.initState();
-    final g=widget.store.group(widget.groupId);
-    status={for(final id in widget.store.roomMemberIds(g,widget.teamId))id:null};
-    hours={for(final id in status.keys)id:0.0};
-    overtime={for(final id in status.keys)id:0.0};
-    for(final id in status.keys){overtimeFields[id]=TextEditingController();}
     loadRouting();
   }
   Future<void> loadRouting()async{
@@ -840,14 +835,32 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     try{
       final options=await widget.store.attendanceRouting(widget.groupId,widget.teamId);
       if(!mounted)return;
+      final ids=options.workerIds??widget.store.attendanceWorkerIds(widget.store.group(widget.groupId),widget.teamId);
+      final permanent=options.permanentWorkerIds.toSet();
       setState((){
         routing=options;
-        for(final id in options.permanentWorkerIds){
-          if(status.containsKey(id)){status[id]=true;hours[id]=8.0;}
+        for(final id in ids){
+          status[id]=permanent.contains(id)?true:null;
+          hours[id]=status[id]==true?8.0:0.0;
+          overtime[id]=0;
+          overtimeFields[id]=TextEditingController();
         }
-
       });
     }catch(e){if(mounted)setState(()=>routingError=e.toString());}
+  }
+  void setAttendance(String id,bool? present){
+    status[id]=present;
+    hours[id]=present==true?8.0:0.0;
+    overtime[id]=0;
+    overtimeFields[id]?.clear();
+    invalidOvertime.remove(id);
+  }
+  void markRemainingAbsent(){
+    setState((){
+      for(final id in status.keys){
+        if(status[id]==null)setAttendance(id,false);
+      }
+    });
   }
   Future<void> publish()async{
     final scan=permitScan;
@@ -970,10 +983,15 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           ]))),
         ]),
         const SectionTitle('Member attendance'),
-        InfoBanner('$unselected worker(s) still need an explicit attendance choice.'),
+        if(status.isEmpty)const EmptyPanel(title:'No workers assigned',
+          message:'Ask Admin to assign a worker or supervisor. Engineers only review attendance.')
+        else if(unselected>0)OutlinedButton.icon(
+          key:const Key('mark_remaining_absent'),
+          onPressed:publishing?null:markRemainingAbsent,
+          icon:const Icon(Icons.person_off_outlined),
+          label:Text('Mark remaining absent ($unselected)'))
+        else const InfoBanner('All workers marked. Check the totals before publishing.'),
         const SizedBox(height:10),
-        if(status.isEmpty)const EmptyPanel(title:'No group members',
-          message:'Ask the admin to assign group members first.'),
         for(final id in status.keys)Padding(padding:const EdgeInsets.only(bottom:9),
           child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
@@ -984,18 +1002,14 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
                 Text(widget.store.roomRole(g,widget.teamId,id).toUpperCase()+(options.permanentWorkerIds.contains(id)?' · PERMANENT':''),style:const TextStyle(
                   color:cyMuted,fontSize:9,fontWeight:FontWeight.w900))
               ])),
-              SegmentedButton<bool>(showSelectedIcon:false,
+              SegmentedButton<bool>(key:ValueKey('attendance_$id'),showSelectedIcon:false,
                 style:ButtonStyle(visualDensity:VisualDensity.compact,
                   padding:const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal:6))),
                 segments:const [
                   ButtonSegment(value:true,label:Text('Present',style:TextStyle(fontSize:11))),
                   ButtonSegment(value:false,label:Text('Absent',style:TextStyle(fontSize:11)))
                 ],emptySelectionAllowed:true,selected:status[id]==null?<bool>{}:{status[id]!},
-                onSelectionChanged:publishing?null:(v)=>setState((){
-                  status[id]=v.isEmpty?null:v.first;
-                  hours[id]=status[id]==true?8.0:0.0;overtime[id]=0.0;
-                  overtimeFields[id]?.clear();invalidOvertime.remove(id);
-                })),
+                onSelectionChanged:publishing?null:(v)=>setState(()=>setAttendance(id,v.firstOrNull))),
             ]),
             if(status[id]??false)...[
               const Divider(height:21),

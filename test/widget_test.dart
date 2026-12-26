@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cytech_mms/core/permit_evidence.dart';
 import 'package:cytech_mms/core/permit_matcher.dart';
@@ -58,7 +59,7 @@ void main(){
       for(var day=2;day>=0;day--){
         store.demoAs('admin');
         await store.postAttendance('group-1',DateTime.now().subtract(Duration(days:day)),
-          {'ayesha':day>0,'fahim':day==0},teamId:'team-1',reviewEngineerId:'sadia',
+          {'ayesha':day>0,'fahim':day==0,'nabila':false,'rafi':false},teamId:'team-1',reviewEngineerId:'sadia',
           permit:evidence,hours:{'ayesha':day>0?8:0,'fahim':day==0?8:0},
           overtimeHours:{'ayesha':0,'fahim':day==0?1:0});
         final report=store.attendance.first;
@@ -98,7 +99,9 @@ void main(){
       expect(routes.permanentWorkerIds,['fahim']);
       expect(routes.companies,contains('Cytech Engineering'));
       expect(routes.engineers,contains('sadia'));
-      await store.postAttendance('group-1',DateTime.now(),{'fahim':true},
+      expect(routes.workerIds,contains('fahim'));
+      expect((await store.attendanceRouting('group-1','team-2')).workerIds,isEmpty);
+      await store.postAttendance('group-1',DateTime.now(),{'fahim':true,'ayesha':false,'nabila':false,'rafi':false},
         teamId:'team-1',permit:evidence,workedUnderCompany:'Cytech Engineering',reviewEngineerId:'sadia');
       final report=store.attendance.first;
       expect(report.workedUnderCompany,'Cytech Engineering');
@@ -113,6 +116,75 @@ void main(){
       expect(redacted.canViewDetails,isFalse);
       expect(redacted.canLinkAttendance,isTrue);
       expect(redacted.requiredWorkerCount,isNull);
+    }finally{store.dispose();}
+  });
+
+  test('engineers review without a worker row, mixed and all-absent reports pay zero for absences',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'ayesha');
+    try{
+      final routes=await store.attendanceRouting('group-1',null);
+      expect(routes.workerIds,unorderedEquals(['ayesha','rafi']));
+      expect(routes.engineers.keys,containsAll(['fahim','nabila']));
+      await expectLater(store.postAttendance('group-1',DateTime.now(),
+        {'ayesha':true,'rafi':false,'fahim':true},permit:evidence),throwsStateError);
+      await store.postAttendance('group-1',DateTime.now(),{'ayesha':true,'rafi':false},
+        permit:evidence,reviewEngineerId:'fahim',overtimeHours:{'ayesha':2,'rafi':4});
+      expect(store.attendance.first.hoursFor('rafi'),0);
+      expect(store.attendance.first.totalHours,10);
+      await store.postAttendance('group-1',DateTime.now(),{'ayesha':false,'rafi':false},permit:evidence);
+      expect(store.attendance.first.totalHours,0);
+      expect(store.attendance.first.present,{'ayesha':false,'rafi':false});
+    }finally{store.dispose();}
+  });
+
+  test('Admin can edit the same PO, preserve its attachment and extend the crew independently',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.saveGroupTeams('group-1',[GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14')]);
+      final start=DateTime.now().subtract(const Duration(days:1));
+      final po=store.createWorkEvent(groupId:'group-1',teamId:'team-1',title:'Install panels',
+        startDate:start,memberIds:['ayesha','rafi'],requiredWorkerCount:20,documentName:'plan.pdf');
+      final saved=WorkEvent.fromJson(po.toJson());
+      expect(saved.requiredWorkerCount,20);
+      expect(saved.memberIds.length,2);
+      await store.postAttendance('group-1',DateTime.now(),{'ayesha':true,'rafi':true,'nabila':false,'fahim':false},
+        teamId:'team-1',permit:evidence);
+      expect(store.workEvents.single.completedWorkerCount,2);
+      expect(store.workEvents.single.completed,isFalse);
+      WorkEvent change(WorkEvent editing,int target)=>store.createWorkEvent(groupId:'group-1',teamId:'team-1',
+        title:'Updated panels',startDate:start,memberIds:['ayesha','rafi','nabila'],requiredWorkerCount:target,editing:editing);
+      store.demoAs('ayesha');
+      expect(()=>change(saved,20),throwsStateError);
+      store.demoAs('admin');
+      final revised=change(saved,20);
+      expect(revised.id,saved.id);
+      expect(revised.createdAt,saved.createdAt);
+      expect(revised.memberIds.length,3);
+      expect(revised.documentName,'plan.pdf');
+      expect(revised.completedWorkerCount,2);
+      expect(()=>change(saved,10),throwsStateError);
+      expect(store.workEvents.length,1);
+      expect(change(revised,2).completed,isTrue);
+      expect(()=>change(store.workEvents.single,5),throwsStateError);
+    }finally{store.dispose();}
+  });
+
+  test('production event edit sends event id, version and a target larger than the crew',()async{
+    final api=_RecordingManpowerApi()..token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      store.people.add(Person(id:'w',name:'Worker',username:'worker'));
+      store.teams.add(CrewTeam(id:'t',name:'Crew',description:'Test',memberIds:['w']));
+      store.groups.add(WorkGroup(id:'g',name:'Project',description:'Test',members:[],
+        teamAssignments:[GroupTeamAssignment(teamId:'t',role:'auto',assignedOn:'2026-12-14')]));
+      final event=WorkEvent.fromJson({'id':'po','groupId':'g','teamId':'t','version':'a+b=','memberIds':['w']});
+      await store.createWorkEventRemote(groupId:'g',teamId:'t',title:'Panel test',startDate:DateTime.now(),
+        memberIds:['w'],requiredWorkerCount:20,editing:event);
+      expect(api.lastEventPath,'/groups/g/teams/t/work-events/po/edit');
+      expect(api.lastEventFields?['version'],'a+b=');
+      expect(api.lastEventFields?['requiredWorkerCount'],'20');
+      expect(api.lastEventFields?['memberIdsJson'],'["w"]');
     }finally{store.dispose();}
   });
 
@@ -135,6 +207,23 @@ void main(){
       expect(find.text('Reactive Team Safety Event'),findsOneWidget);
       expect(find.byKey(const Key('declare_work_event')),findsOneWidget);
       expect(find.byKey(ValueKey('work_event_${created.id}')),findsOneWidget);
+      final edit=find.byKey(ValueKey('edit_work_event_${created.id}'));
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byKey(const Key('work_event_title'))).controller!.text,created.title);
+      await tester.enterText(find.byKey(const Key('work_event_target')),'20');
+      final extra=find.byKey(const ValueKey('event_worker_rafi'));
+      await tester.ensureVisible(extra);
+      await tester.tap(extra);
+      await tester.pumpAndSettle();
+      final save=find.byKey(const Key('save_work_event'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(store.workEvents.single.id,created.id);
+      expect(store.workEvents.single.memberIds,unorderedEquals(['ayesha','rafi']));
+      expect(store.workEvents.single.requiredWorkerCount,20);
     }finally{
       await tester.pumpWidget(const SizedBox.shrink());
       store.dispose();
@@ -564,7 +653,7 @@ void main(){
     expect(store.canPublish(group),isTrue);
     expect(store.canComplain(group),isFalse);
     final before=store.reportsFor(group.id).length;
-    await store.postAttendance(group.id,DateTime(2026,11,14),{'ayesha':true,'fahim':false},permit:evidence);
+    await store.postAttendance(group.id,DateTime(2026,11,14),{'ayesha':true,'rafi':false},permit:evidence);
     expect(store.reportsFor(group.id).length,before+1);
     store.enter(username:'fahim');
     expect(store.canPublish(group),isFalse);
@@ -746,8 +835,8 @@ void main(){
     final store=AppStore();await store.initialize();
     store.enter(username:'admin');
     store.setOvertimeMultiplier(1.5);
-    await store.postAttendance('group-1',DateTime(2026,11,14),{'fahim':true,'rafi':false},
-      hours:{'fahim':9,'rafi':0},permit:evidence);
+    await store.postAttendance('group-2',DateTime(2026,11,14),{'fahim':true,'tanvir':false},
+      hours:{'fahim':9,'tanvir':0},permit:evidence);
     final before=PayrollEngine.month(store,DateTime(2026,11));
     final fahim=before.workers.firstWhere((r)=>r.person.id=='fahim');
     final shift=fahim.lines.firstWhere((l)=>l.date=='2026-11-14');
@@ -763,7 +852,7 @@ void main(){
     expect(historic.rate,300);
     expect(historic.gross,2850);
     // Another report for the same group/date replaces the first payroll entry.
-    await store.postAttendance('group-1',DateTime(2026,11,14),{'fahim':true},
+    await store.postAttendance('group-2',DateTime(2026,11,14),{'fahim':true,'tanvir':false},
       hours:{'fahim':8},permit:evidence);
     final current=PayrollEngine.month(store,DateTime(2026,11))
       .workers.firstWhere((r)=>r.person.id=='fahim');
@@ -842,25 +931,25 @@ void main(){
   test('attendance requires evidence and Group deletion permanently removes its records',()async{
     final store=AppStore();await store.initialize();store.enter(username:'ayesha');
     final before=store.attendance.length;
-    await expectLater(store.postAttendance('group-1',DateTime(2026,11,21),{'fahim':true}),
+    await expectLater(store.postAttendance('group-1',DateTime(2026,11,21),{'rafi':true,'ayesha':false}),
       throwsStateError);
     expect(store.attendance.length,before);
     final invalid=PermitEvidence(code:'wrong',imagePath:evidence.imagePath,scannedAt:evidence.scannedAt);
-    await expectLater(store.postAttendance('group-1',DateTime(2026,11,21),{'fahim':true},permit:invalid),
+    await expectLater(store.postAttendance('group-1',DateTime(2026,11,21),{'rafi':true,'ayesha':false},permit:invalid),
       throwsStateError);
-    await store.postAttendance('group-1',DateTime(2026,11,21),{'fahim':true},
-      hours:{'fahim':9},permit:evidence);
+    await store.postAttendance('group-1',DateTime(2026,11,21),{'rafi':true,'ayesha':false},
+      hours:{'rafi':9},permit:evidence);
     final restored=AppStore();await restored.initialize();restored.enter(username:'admin');
     final record=restored.attendance.firstWhere((a)=>a.date=='2026-11-21');
     expect(record.permit?.code,'16385');
     expect(record.permit?.isValid,isTrue);
-    expect(record.hoursFor('fahim'),9);
-    expect(record.overtimeFor('fahim'),1);
+    expect(record.hoursFor('rafi'),9);
+    expect(record.overtimeFor('rafi'),1);
     restored.deleteGroup('group-1');
     expect(restored.groups.any((g)=>g.id=='group-1'),isFalse);
     expect(restored.attendance.any((a)=>a.id==record.id),isFalse);
     expect(PayrollEngine.month(restored,DateTime(2026,11)).workers
-      .where((w)=>w.person.id=='fahim')
+      .where((w)=>w.person.id=='rafi')
       .expand((w)=>w.lines).any((l)=>l.date=='2026-11-21'),isFalse);
     restored.demoAs('rafi');
     await expectLater(restored.postAttendance('group-2',DateTime(2026,11,21),{'tanvir':true},
@@ -873,8 +962,8 @@ void main(){
       final proof=PermitEvidence(code:'01234',imagePath:'',scannedAt:DateTime.now().toIso8601String());
       final routes=await store.attendanceRouting('group-1',null);
       for(final company in <String?>[null,routes.companies.first]){
-        await store.postAttendance('group-1',DateTime.now(),{'fahim':true},
-          workplace:'Plant B',workedUnderCompany:company,permit:proof,hours:{'fahim':8},overtimeHours:{'fahim':2.5});
+        await store.postAttendance('group-1',DateTime.now(),{'rafi':true,'ayesha':false},
+          workplace:'Plant B',workedUnderCompany:company,permit:proof,hours:{'rafi':8},overtimeHours:{'rafi':2.5});
         final report=store.attendance.first;
         expect(report.isCytech,isTrue);
         expect(AttendanceReport.fromJson(report.toJson()).workplace,'Plant B');
@@ -898,6 +987,38 @@ void main(){
     final button=tester.widget<FilledButton>(find.byKey(const Key('publish_attendance')));
     expect(button.onPressed,isNull);
     expect(find.text('Enter 5 permit digits'),findsOneWidget);
+  });
+
+  testWidgets('attendance accepts mixed status after marking remaining workers absent',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'ayesha');
+    tester.view.physicalSize=const Size(390,1800);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),home:Scaffold(body:Builder(builder:(context)=>
+        TextButton(onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>
+          AttendanceEditor(store:store,groupId:'group-1'))),child:const Text('Open attendance'))))));
+      await tester.tap(find.text('Open attendance'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('attendance_fahim')),findsNothing);
+      expect(find.byKey(const ValueKey('attendance_nabila')),findsNothing);
+      expect(find.byType(SegmentedButton<bool>),findsWidgets);
+      await tester.enterText(find.byKey(const Key('permit_number')),'01234');
+      await tester.tap(find.descendant(of:find.byKey(const ValueKey('attendance_ayesha')),matching:find.text('Present')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mark_remaining_absent')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('mark_remaining_absent')),findsNothing);
+      expect(find.byKey(const Key('overtime_value_ayesha')),findsOneWidget);
+      await tester.tap(find.byKey(const Key('publish_attendance')));
+      await tester.pumpAndSettle();
+      expect(store.attendance.first.present,{'ayesha':true,'rafi':false});
+      expect(store.attendance.first.hoursFor('rafi'),0);
+    }finally{
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
   });
 
   testWidgets('admin can open records while members do not see them', (tester) async {
@@ -944,7 +1065,7 @@ void main(){
   test('engineer approval is individual, role-scoped, durable and revision-specific',()async{
     final store=AppStore();await store.initialize();store.enter(username:'ayesha');
     await store.postAttendance('group-1',DateTime(2026,11,22),
-      {'fahim':true,'nabila':true},hours:{'fahim':9,'nabila':8},permit:evidence);
+      {'ayesha':true,'rafi':true},hours:{'ayesha':9,'rafi':8},permit:evidence);
     // Historical reports had no route and allowed each group engineer to review.
     store.attendance[0]=AttendanceReport.fromJson({...store.attendance.first.toJson(),
       'reviewEngineerName':'','workedUnderCompany':''});
@@ -972,10 +1093,10 @@ void main(){
     final saved=restored.attendanceById(report.id)!;
     expect(saved.approvals.keys,containsAll(['fahim','nabila']));
     expect(saved.approvals['fahim']!.approvedAt,isNotEmpty);
-    expect(saved.hoursFor('fahim'),9);
+    expect(saved.hoursFor('ayesha'),9);
     expect(saved.permit!.code,evidence.code);
     await restored.postAttendance('group-1',DateTime(2026,11,22),
-      {'fahim':true,'nabila':true},hours:{'fahim':8,'nabila':8},permit:evidence,reviewEngineerId:'fahim');
+      {'ayesha':true,'rafi':true},hours:{'ayesha':8,'rafi':8},permit:evidence,reviewEngineerId:'fahim');
     final corrected=restored.attendance.first;
     expect(corrected.id,isNot(report.id));
     expect(corrected.approvals,isEmpty);
@@ -1026,11 +1147,11 @@ void main(){
     final file=await File(evidenceDirectory.path+'/permit_valid.jpg').writeAsBytes(img.encodeJpg(image));
     final proof=PermitEvidence(code:'16385',imagePath:file.path,scannedAt:'2026-11-21T10:00:00');
     final day=DateTime(2026,11,22);
-    await store.postAttendance('group-1',day,{'fahim':true},hours:{'fahim':12},permit:proof);
+    await store.postAttendance('group-1',day,{'ayesha':true,'rafi':false},hours:{'ayesha':12},permit:proof);
     final old=store.attendance.first;
-    await store.postAttendance('group-1',day,{'fahim':true,'rafi':false},hours:{'fahim':9},permit:proof,reviewEngineerId:'fahim');
+    await store.postAttendance('group-1',day,{'ayesha':true,'rafi':false},hours:{'ayesha':9},permit:proof,reviewEngineerId:'fahim');
     final latest=store.attendance.first;
-    await store.postAttendance('group-2',day,{'tanvir':true},hours:{'tanvir':8},permit:proof);
+    await store.postAttendance('group-2',day,{'tanvir':true,'fahim':false},hours:{'tanvir':8},permit:proof);
     store.demoAs('fahim');await store.approveAttendance(latest.id);
     await expectLater(DailyAttendancePdf.build(store,'2026-11-22'),throwsStateError);
     store.demoAs('admin');
@@ -1111,6 +1232,16 @@ class _RecordingManpowerApi extends ManpowerApi {
   Map<String,dynamic>? lastGroupTeamsRequest;
   String? lastGroupTeamsPath;
   Map<String,dynamic>? lastPermanentRequest;
+  String? lastEventPath;
+  Map<String,String>? lastEventFields;
+
+  @override
+  Future<dynamic> multipartWorkEvent(String path,Map<String,String> fields,
+      {Uint8List? documentBytes,String? documentName})async{
+    lastEventPath=path;
+    lastEventFields=fields;
+    return {'id':'po'};
+  }
 
   Map<String,dynamic> snapshot()=>{
     'currentUserId':'admin-1',
