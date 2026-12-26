@@ -189,6 +189,10 @@ void main(){
   });
 
   testWidgets('GetX Work Events tab reacts to Team updates without navigation',(tester)async{
+    tester.view.physicalSize=const Size(412,892);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     store.saveGroupTeams('group-1',[
       GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14')
@@ -209,17 +213,20 @@ void main(){
       expect(find.byKey(ValueKey('work_event_${created.id}')),findsOneWidget);
       final edit=find.byKey(ValueKey('edit_work_event_${created.id}'));
       await tester.ensureVisible(edit);
-      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      await tester.tap(edit.hitTestable());
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.byKey(const Key('work_event_title'))).controller!.text,created.title);
       await tester.enterText(find.byKey(const Key('work_event_target')),'20');
       final extra=find.byKey(const ValueKey('event_worker_rafi'));
       await tester.ensureVisible(extra);
-      await tester.tap(extra);
+      await tester.pumpAndSettle();
+      await tester.tap(extra.hitTestable());
       await tester.pumpAndSettle();
       final save=find.byKey(const Key('save_work_event'));
       await tester.ensureVisible(save);
-      await tester.tap(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save.hitTestable());
       await tester.pumpAndSettle();
       expect(store.workEvents.single.id,created.id);
       expect(store.workEvents.single.memberIds,unorderedEquals(['ayesha','rafi']));
