@@ -1041,6 +1041,9 @@ void main(){
         throwsA(isA<AttendanceAlreadyPublished>()));
       expect(store.attendance, contains(submitted));
       expect(store.events.length,before+1);
+      final payroll=PayrollEngine.month(store,day,groupId:'group-1');
+      expect(payroll.workers.expand((w)=>w.lines).where((line)=>line.date==dayKey(day)).length,
+        roster('team-1').length+roster('team-2').length);
       expect(await store.attendancePublished('group-2',null,day),isFalse);
       await store.postAttendance('group-2',day,{'tanvir':true,'fahim':false},permit:evidence);
       await store.postAttendance('group-1',DateTime(2026,12,17),roster('team-2'),teamId:'team-2',permit:evidence);
@@ -1099,7 +1102,8 @@ void main(){
       expect(find.byKey(const Key('late_approved')), findsOneWidget);
       final publish = tester.widget<FilledButton>(find.byKey(const Key('publish_attendance')));
       expect(publish.onPressed, isNotNull);
-      expect(find.text('01234'), findsOneWidget);
+      final permit = find.descendant(of: find.byKey(const Key('permit_number')), matching: find.byType(EditableText));
+      expect(tester.widget<EditableText>(permit).controller.text, '01234');
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
