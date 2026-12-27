@@ -104,7 +104,38 @@ class EngineerApproval {
 class AttendanceAlreadyPublished implements Exception {
   AttendanceAlreadyPublished(DateTime date):workDate=dayKey(date);
   final String workDate;
-  @override String toString()=>'Attendance has already been published for this group on $workDate. Choose another work date.';
+  @override String toString()=>'Attendance has already been published for this group and team on $workDate. Choose another work date.';
+}
+
+class AttendanceLocked implements Exception {
+  const AttendanceLocked();
+  @override String toString() => 'Publishing is locked. Request admin approval for this work date.';
+}
+
+class AttendanceGate {
+  const AttendanceGate(this.status, {this.recheckAfterSeconds});
+  final String status;
+  final int? recheckAfterSeconds;
+  bool get canPublish => status == 'open' || status == 'approved';
+  bool get published => status == 'published';
+
+  factory AttendanceGate.fromJson(Map<dynamic, dynamic> data) {
+    if (data['published'] == true) return const AttendanceGate('published');
+    // Older servers only return the duplicate flag.
+    final status = data['status']?.toString() ?? (data['published'] == false ? 'open' : 'unavailable');
+    return AttendanceGate(status, recheckAfterSeconds: (data['recheckAfterSeconds'] as num?)?.toInt());
+  }
+}
+
+class LateAttendanceRequest {
+  const LateAttendanceRequest({required this.id, required this.requesterName, required this.groupName,
+    required this.teamName, required this.workDate});
+  final String id, requesterName, groupName, teamName, workDate;
+  factory LateAttendanceRequest.fromJson(Map<String, dynamic> data) => LateAttendanceRequest(
+    id: data['id'] as String, requesterName: data['requesterName'] as String,
+    groupName: data['groupName'] as String, teamName: (data['teamName'] as String?) ?? 'Group',
+    workDate: (data['workDate'] as String).split('T').first,
+  );
 }
 
 class AttendanceRoutingOptions {
@@ -306,6 +337,7 @@ class AppStore extends ChangeNotifier {
   final List<WorkGroup> groups=[];
   final List<GroupEvent> events=[];
   final List<AttendanceReport> attendance=[];
+  final List<LateAttendanceRequest> lateAttendanceRequests=[];
   final List<GroupComplaint> complaints=[];
   final List<WorkNotice> workNotices=[];
   final List<TeamNotice> teamNotices=[];
@@ -793,14 +825,22 @@ class AppStore extends ChangeNotifier {
     final permanent=teams.where((t)=>t.id==teamId).expand((t)=>t.permanentMemberIds).where(ids.contains).toSet().toList();
     return AttendanceRoutingOptions(companies,engineers,permanent,workerIds:ids.toList());
   }
-  bool _publishedOn(String groupId,DateTime date){
+  bool _publishedOn(String groupId,String? teamId,DateTime date){
     final day=dayKey(date);
-    return attendance.any((a)=>a.groupId==groupId&&a.date==day&&a.isSuperseded!=true);
+    return attendance.any((a)=>a.groupId==groupId&&a.teamId==teamId&&a.date==day&&a.isSuperseded!=true);
   }
 
+  Future<AttendanceGate> attendanceGate(String groupId, String? teamId, DateTime date,
+      {bool requestApproval = false}) async {
+    if (requestApproval) throw StateError('Admin approval requires a server connection.');
+    return AttendanceGate(await attendancePublished(groupId,teamId,date) ? 'published' : 'open');
+  }
+  Future<void> decideLateAttendance(String id, {required bool approve}) async {
+    throw StateError('Admin approval requires a server connection.');
+  }
   Future<bool> attendancePublished(String groupId,String? teamId,DateTime date)async{
     if(!signedIn||!canPublishTeam(group(groupId),teamId))throw StateError('Only a supervisor or admin can publish attendance.');
-    return _publishedOn(groupId,date);
+    return _publishedOn(groupId,teamId,date);
   }
 
   Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
@@ -808,7 +848,7 @@ class AppStore extends ChangeNotifier {
     if(!signedIn)throw StateError('Sign in first');
     final g=group(groupId);
     if(!canPublishTeam(g,teamId))throw StateError('Only this Team supervisor or Admin can publish');
-    if(_publishedOn(groupId,date))throw AttendanceAlreadyPublished(date);
+    if(_publishedOn(groupId,teamId,date))throw AttendanceAlreadyPublished(date);
     if(!isAdmin&&(workplace?.trim().isNotEmpty??false))throw StateError('Only Admin can enter a workplace.');
     if(status.isEmpty)throw ArgumentError('Select attendance members');
     if(permit==null||!permit.isValid)throw StateError('Enter the permit number or scan a photo');
@@ -838,7 +878,7 @@ class AppStore extends ChangeNotifier {
       e.canLinkAttendance&&e.startDate.compareTo(dayKey(date))<=0&&dayKey(date).compareTo(dayKey(DateTime.now()))<=0))
       throw ArgumentError('Choose an active Work Event on the attendance date.');
     // A concurrent submission can finish while the routing options are loading.
-    if(_publishedOn(groupId,date))throw AttendanceAlreadyPublished(date);
+    if(_publishedOn(groupId,teamId,date))throw AttendanceAlreadyPublished(date);
     final now=DateTime.now().toIso8601String(),id=newId();
     final report=AttendanceReport(id:id,groupId:groupId,teamId:teamId,workEventId:workEventId,date:dayKey(date),
       authorId:currentUserId,createdAt:now,present:Map.of(status),

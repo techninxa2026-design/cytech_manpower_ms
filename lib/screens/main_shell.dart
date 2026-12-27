@@ -16,6 +16,7 @@ import 'system_notifications.dart';
 import 'worker_rates_page.dart';
 import 'appeals_center.dart';
 import 'worker_availability.dart';
+import 'late_attendance_queue.dart';
 
 void pushPage(BuildContext context,Widget page){
   Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -310,6 +311,7 @@ class _MainShellState extends State<MainShell>{
           ]))),
       Padding(padding:const EdgeInsets.fromLTRB(19,0,19,30),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(store.isAdmin) LateAttendanceQueue(store:store),
           if(store.hasEngineerRole&&store.engineerPendingAttendance.isNotEmpty)...[
             Semantics(button:true,child:Material(
               key:const Key('pending_approval_warning'),

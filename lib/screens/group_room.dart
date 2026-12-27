@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'attendance_download.dart';
 import 'package:get/get.dart';
@@ -805,7 +806,7 @@ class AttendanceEditor extends StatefulWidget{
   final AppStore store;final String groupId;final String? teamId;
   @override State<AttendanceEditor> createState()=>_AttendanceEditorState();
 }
-class _AttendanceEditorState extends State<AttendanceEditor>{
+class _AttendanceEditorState extends State<AttendanceEditor> with WidgetsBindingObserver {
   DateTime date=DateTime.now();
   final status=<String,bool>{};
   final hours=<String,double>{};
@@ -821,6 +822,8 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     });
   }
   @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    _gateTimer?.cancel();
     for(final field in overtimeFields.values){field.dispose();}
     super.dispose();
   }
@@ -832,19 +835,45 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   AttendanceRoutingOptions? routing;
   String? routingError;
   bool publishing=false;
-  bool checkingDay=false,dayTaken=false;
+  bool checkingDay=false;
+  AttendanceGate gate=const AttendanceGate('checking');
+  Timer? _gateTimer;
   int dayCheck=0;
 
-  Future<void> checkDay(DateTime next)async{
-    final request=++dayCheck;
-    setState((){date=next;dayTaken=false;checkingDay=true;});
-    bool taken=false;
-    try{
-      taken=await widget.store.attendancePublished(widget.groupId,widget.teamId,next);
-    }catch(_){
-      // A temporary preview failure is safe. The server checks again during publication.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !publishing && !checkingDay) {
+      unawaited(checkDay(date));
+    } else if (state != AppLifecycleState.resumed) {
+      _gateTimer?.cancel();
     }
-    if(mounted&&request==dayCheck)setState((){dayTaken=taken;checkingDay=false;});
+  }
+
+  Future<void> checkDay(DateTime next, {bool requestApproval = false}) async {
+    if (publishing) return;
+    _gateTimer?.cancel();
+    final request=++dayCheck;
+    setState(() {
+      if (dayKey(next) != dayKey(date)) gate=const AttendanceGate('checking');
+      date=next;
+      checkingDay=true;
+    });
+    AttendanceGate result;
+    try {
+      result=await widget.store.attendanceGate(widget.groupId,widget.teamId,next,
+          requestApproval:requestApproval);
+    } catch (_) {
+      result=const AttendanceGate('unavailable');
+    }
+    if (!mounted || request != dayCheck) return;
+    setState(() { gate=result; checkingDay=false; });
+    // The server sets the cutoff. The phone never grants access from its clock.
+    final seconds = result.status == 'pending' ? 15 : result.recheckAfterSeconds;
+    if (seconds != null && seconds > 0) {
+      _gateTimer=Timer(Duration(seconds:seconds), () {
+        if (mounted && !publishing && request == dayCheck) unawaited(checkDay(next));
+      });
+    }
   }
 
   Future<void> chooseDay()async{
@@ -856,6 +885,11 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
 
   @override void initState(){
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.store is ProductionAppStore) {
+      final local = DateTime.now().toUtc().add(const Duration(hours: 6));
+      date = DateTime(local.year, local.month, local.day);
+    }
     loadRouting();
     checkDay(date);
   }
@@ -887,7 +921,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
   Future<void> publish()async{
     final scan=permitScan;
     final production=widget.store is ProductionAppStore;
-    if(checkingDay||dayTaken||invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty)return;
+    if(checkingDay||!gate.canPublish||invalidOvertime.isNotEmpty||!permitReady||publishing||status.isEmpty)return;
     final selectedDate=date;
     final selectedStatus=Map<String,bool>.of(status);
     final selectedHours=Map<String,double>.of(hours);
@@ -908,7 +942,11 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
       }
       if(mounted){
         if(e is AttendanceAlreadyPublished){
-          setState(()=>dayTaken=true);
+          _gateTimer?.cancel();
+          setState(()=>gate=const AttendanceGate('published'));
+        }else if(e is AttendanceLocked){
+          _gateTimer?.cancel();
+          setState(()=>gate=const AttendanceGate('locked'));
         }else{
           toast(context,'Unable to publish: '+e.toString());
         }
@@ -924,6 +962,26 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     if(status[id]==false)return 'Absent · 0 hours';
     return (overtime[id]??0)>0?'1 day + '+hourLabel(overtime[id]!)+'h overtime':'1 day';
   }
+  Widget _lateAction() {
+    final pending=gate.status=='pending';
+    final ask=gate.status=='locked' || gate.status=='declined';
+    final (message, action) = switch (gate.status) {
+      'pending' => ('Waiting for admin approval. We’ll check automatically.', 'Check status'),
+      'declined' => ('Admin declined this request. Check the team and work date.', 'Request again'),
+      'locked' => ('Publishing is locked from 10:30 PM Bangladesh time and for past dates.', 'Request approval'),
+      _ => ('Could not check this work date. Check your connection and try again.', 'Retry'),
+    };
+    return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Semantics(liveRegion:true,child:InfoBanner(
+        '${dayKey(date)} · $message', key:ValueKey('late_${gate.status}'),
+        color:const Color(0xFF86500C),icon:pending?Icons.schedule_rounded:Icons.lock_outline_rounded)),
+      const SizedBox(height:8),
+      FilledButton.icon(key:const Key('late_attendance_action'),
+        onPressed:checkingDay||publishing?null:()=>checkDay(date,requestApproval:ask),
+        icon:Icon(ask?Icons.notifications_active_outlined:Icons.refresh_rounded),
+        label:Text(checkingDay?'Please wait…':action)),
+    ]);
+  }
   @override Widget build(BuildContext context){
     final g=widget.store.group(widget.groupId);
     if(!widget.store.canPublishTeam(g,widget.teamId))return const Scaffold(body:Center(child:Text('Only this Team supervisor or Admin may publish attendance')));
@@ -936,6 +994,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
     final options=routing!;
     final present=status.values.where((v)=>v==true).length,absent=status.values.where((v)=>v==false).length;
     final store=widget.store;
+    final teamName=store.teams.where((team)=>team.id==widget.teamId).firstOrNull?.name;
     return Scaffold(body:SafeArea(child:Column(children:[
       const AppPageHeader(title:'Publish attendance',subtitle:'OFFICIAL TEAM ATTENDANCE'),
       Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(19,4,19,24),children:[
@@ -945,15 +1004,20 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
           const Text('Who attended today?',style:TextStyle(
             fontWeight:FontWeight.w900,fontSize:22,color:Colors.white)),
           const SizedBox(height:5),
-          Text(g.name,style:const TextStyle(color:Color(0xFFBDCEDB),fontSize:12)),
+          Text([g.name, ?teamName].join(' · '),style:const TextStyle(color:Color(0xFFBDCEDB),fontSize:12)),
           const SizedBox(height:15),
-          OutlinedButton.icon(key:const Key('attendance_date'),onPressed:publishing?null:chooseDay,
+          OutlinedButton.icon(key:const Key('attendance_date'),onPressed:publishing||checkingDay?null:chooseDay,
             style:OutlinedButton.styleFrom(foregroundColor:Colors.white,
             side:const BorderSide(color:Colors.white38)),
             icon:const Icon(Icons.calendar_month_rounded),
             label:Text(dayKey(date)+'  ·  CHANGE DATE')),
         ])),
         const SizedBox(height:13),
+        if(gate.status=='approved')
+          const InfoBanner('Admin approved this work date. You can publish once.',
+            key:Key('late_approved'),icon:Icons.check_circle_outline,color:Color(0xFF09664F))
+        else if (!store.isAdmin && gate.status=='open')
+          const InfoBanner('One report per team each day. Admin approval is required from 10:30 PM Bangladesh time.'),
         const SectionTitle('Worked under'),
         if(widget.store.isAdmin)TextFormField(key:const Key('workplace'),enabled:!publishing,maxLength:250,
           decoration:const InputDecoration(labelText:'Site, building or work area (optional)'),
@@ -971,7 +1035,7 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
             for(final e in options.engineers.entries)DropdownMenuItem(value:e.key,child:Text(e.value,overflow:TextOverflow.ellipsis))],
           onChanged:publishing?null:(v)=>setState(()=>reviewEngineerId=v==''?null:v)),
         const SizedBox(height:10),
-        InfoBanner(reviewEngineerId==null?'Publish under Cytech without approval.':
+        InfoBanner(reviewEngineerId==null?'Publish under Cytech without engineer review.':
           'Send to ${options.engineers[reviewEngineerId]} for approval.'),
         const SectionTitle('Work permit'),
         WorkPermitField(key:const Key('work_permit_field'),locked:publishing,
@@ -1060,14 +1124,15 @@ class _AttendanceEditorState extends State<AttendanceEditor>{
         const InfoBanner('Present counts as one day. Add overtime in half-hour steps.',color:cyOrange),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
-        child:dayTaken?Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        child:gate.published?Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Semantics(liveRegion:true,child:InfoBanner(AttendanceAlreadyPublished(date).toString(),
             key:const Key('attendance_duplicate'),icon:Icons.error_outline,color:const Color(0xFFAD2626))),
           const SizedBox(height:8),
           FilledButton.icon(key:const Key('attendance_choose_another_day'),
             onPressed:publishing?null:chooseDay,icon:const Icon(Icons.calendar_month_outlined),
             label:const Text('Change work date')),
-        ]):SizedBox(width:double.infinity,child:FilledButton.icon(
+        ]):!gate.canPublish && gate.status!='checking' ? _lateAction() :
+          SizedBox(width:double.infinity,child:FilledButton.icon(
           key:const Key('publish_attendance'),
           onPressed:checkingDay||invalidOvertime.isNotEmpty||status.isEmpty||!permitReady||publishing?null:publish,
           icon:const Icon(Icons.campaign_rounded),

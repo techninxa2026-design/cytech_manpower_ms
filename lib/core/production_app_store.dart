@@ -209,6 +209,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     signedIn = false;
     people.clear(); teams.clear(); groups.clear(); events.clear();
     attendance.clear(); complaints.clear(); workNotices.clear(); notifications.clear();
+    lateAttendanceRequests.clear();
     teamNotices.clear();workEvents.clear();
     sentNotifications.clear();
     unreadNotificationCount=0;
@@ -289,6 +290,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       final newSentNotifications=(sentNotificationSnapshot?['notifications'] as List? ?? [])
           .map((item)=>SentSystemNotification.fromJson(
               Map<String,dynamic>.from(item as Map))).toList();
+      final lateRequests = currentIsAdmin
+          ? parse('lateAttendanceRequests', LateAttendanceRequest.fromJson)
+          : <LateAttendanceRequest>[];
       final newTeams = parse('teams', CrewTeam.fromJson);
       final rawGroups = (snapshot['groups'] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -333,6 +337,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       }
       if(tokenAtStart!=api.token||generationAtStart!=_sessionGeneration)return;
       people..clear()..addAll(newPeople);
+      lateAttendanceRequests..clear()..addAll(lateRequests);
       teams..clear()..addAll(newTeams);
       groups..clear()..addAll(newGroups);
       events..clear()..addAll(newEvents);
@@ -398,6 +403,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     late final T result;
     try {
       result = await work();
+    } on AttendanceLocked {
+      // The supervisor can request approval and retry this draft.
+      rethrow;
     } on AttendanceAlreadyPublished {
       // The editor shows this conflict beside the date action.
       rethrow;
@@ -531,12 +539,33 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       List<String>.from(data['permanentWorkerIds'] as List),
       workerIds:data['workerIds']==null?null:List<String>.from(data['workerIds'] as List));
   }
-  @override Future<bool> attendancePublished(String groupId,String? teamId,DateTime date)async{
-    final path=Uri(path:'/attendance/published',queryParameters:{
-      'groupId':groupId,if(teamId!=null)'teamId':teamId,'workDate':dayKey(date),
-    });
-    final result=await api.request('GET',path.toString()) as Map;
-    return result['published'] as bool;
+  @override
+  Future<bool> attendancePublished(String groupId, String? teamId, DateTime date) async =>
+      (await attendanceGate(groupId, teamId, date)).published;
+
+  @override
+  Future<AttendanceGate> attendanceGate(String groupId, String? teamId, DateTime date,
+      {bool requestApproval = false}) async {
+    final fields = {'groupId': groupId, 'workDate': dayKey(date), if (teamId != null) 'teamId': teamId};
+    final result = requestApproval
+        ? await api.request('POST', '/attendance/late-requests', body: fields)
+        : await api.request('GET', Uri(path: '/attendance/published', queryParameters: fields).toString());
+    return AttendanceGate.fromJson(result as Map);
+  }
+
+  @override
+  Future<void> decideLateAttendance(String id, {required bool approve}) async {
+    if (!isAdmin) throw StateError('Only an admin can review late attendance.');
+    try {
+      await api.request('POST', '/attendance/late-requests/$id/decide',
+          body: {'decision': approve ? 'approve' : 'decline'});
+    } on ManpowerApiException catch (error) {
+      if (error.status == 409) await _quietRefresh();
+      rethrow;
+    }
+    lateAttendanceRequests.removeWhere((item) => item.id == id);
+    notifyListeners();
+    await _quietRefresh();
   }
 
   @override Future<void> postAttendance(String groupId,DateTime date,Map<String,bool> status,
@@ -563,6 +592,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
         },files:{if(permit.imagePath.isNotEmpty)'permit':permit.imagePath});
       } on ManpowerApiException catch(error){
         if(error.status==409)throw AttendanceAlreadyPublished(date);
+        if(error.status==423)throw const AttendanceLocked();
         rethrow;
       }
     });

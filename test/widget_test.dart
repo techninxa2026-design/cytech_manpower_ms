@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:cytech_mms/core/permit_evidence.dart';
 import 'package:cytech_mms/core/permit_matcher.dart';
 import 'package:cytech_mms/screens/attendance_records.dart';
+import 'package:cytech_mms/screens/late_attendance_queue.dart';
 import 'package:cytech_mms/screens/users_center.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1021,7 +1022,7 @@ void main(){
     }finally{store.dispose();}
   });
 
-  test('two teams in one group share the work date while a different group remains independent',()async{
+  test('one report per team and date, including two teams in the same group',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
       store.saveGroupTeams('group-1',[
@@ -1033,11 +1034,13 @@ void main(){
       await store.postAttendance('group-1',day,roster('team-1'),teamId:'team-1',permit:evidence);
       final submitted=store.attendance.first;
       final before=store.events.length;
-      expect(await store.attendancePublished('group-1','team-2',day),isTrue);
+      expect(await store.attendancePublished('group-1','team-1',day),isTrue);
+      expect(await store.attendancePublished('group-1','team-2',day),isFalse);
+      await store.postAttendance('group-1',day,roster('team-2'),teamId:'team-2',permit:evidence);
       await expectLater(store.postAttendance('group-1',day,roster('team-2'),teamId:'team-2',permit:evidence),
         throwsA(isA<AttendanceAlreadyPublished>()));
-      expect(store.attendance.first.id,submitted.id);
-      expect(store.events.length,before);
+      expect(store.attendance, contains(submitted));
+      expect(store.events.length,before+1);
       expect(await store.attendancePublished('group-2',null,day),isFalse);
       await store.postAttendance('group-2',day,{'tanvir':true,'fahim':false},permit:evidence);
       await store.postAttendance('group-1',DateTime(2026,12,17),roster('team-2'),teamId:'team-2',permit:evidence);
@@ -1056,9 +1059,79 @@ void main(){
       expect(api.checkedDay,{'groupId':'g','teamId':'t','workDate':'2026-12-16'});
       await expectLater(store.postAttendance('g',day,{'w':false},teamId:'t',permit:evidence),
         throwsA(isA<AttendanceAlreadyPublished>()));
+      api.publishStatus=423;
+      await expectLater(store.postAttendance('g',day,{'w':false},teamId:'t',permit:evidence),
+        throwsA(isA<AttendanceLocked>()));
+      final gate=await store.attendanceGate('g','t',day,requestApproval:true);
+      expect(gate.status,'pending');
+      expect(gate.canPublish,isFalse);
+      expect(api.lateFields,{'groupId':'g','teamId':'t','workDate':'2026-12-16'});
       expect(store.storageError,isNull);
       expect(store.attendance,isEmpty);
     }finally{store.dispose();}
+  });
+
+  testWidgets('locked draft requests approval once, refreshes and keeps the permit', (tester) async {
+    final store = _LateTestStore();
+    await store.initialize();
+    store.enter(username: 'ayesha');
+    tester.view.physicalSize = const Size(390, 1440);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    try {
+      await tester.pumpWidget(MaterialApp(theme: cytechTheme(),
+          home: AttendanceEditor(store: store, groupId: 'group-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Request approval'), findsOneWidget);
+      expect(find.byKey(const Key('publish_attendance')), findsNothing);
+      await tester.enterText(find.byKey(const Key('permit_number')), '01234');
+      await tester.tap(find.byKey(const Key('late_attendance_action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('late_pending')), findsOneWidget);
+      expect(store.sent, 1);
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      expect(store.sent, 1);
+      store.state = 'approved';
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('late_approved')), findsOneWidget);
+      final publish = tester.widget<FilledButton>(find.byKey(const Key('publish_attendance')));
+      expect(publish.onPressed, isNotNull);
+      expect(find.text('01234'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
+  });
+
+  testWidgets('admin Overview reviews the correct team request through the API', (tester) async {
+    final api = _RecordingManpowerApi()..token='session-test'..pendingLate=true;
+    final store = ProductionAppStore(api: api);
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    try {
+      await store.refresh();
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
+          home:Scaffold(body:LateAttendanceQueue(store:store))));
+      await tester.pumpAndSettle();
+      expect(find.text('QA Supervisor'), findsOneWidget);
+      expect(find.text('Plant · Team North'), findsOneWidget);
+      expect(find.text('Work date  2026-12-16'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('late_approve_r1')));
+      await tester.pumpAndSettle();
+      expect(api.lateFields, {'decision':'approve'});
+      expect(store.lateAttendanceRequests, isEmpty);
+      expect(find.byKey(const Key('late_attendance_queue')), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      store.dispose();
+    }
   });
 
   testWidgets('a group with published attendance shows a direct error and change date action',(tester)async{
@@ -1477,6 +1550,20 @@ void main(){
 }
 
 
+class _LateTestStore extends AppStore {
+  String state='locked';
+  int sent=0;
+  @override
+  Future<AttendanceGate> attendanceGate(String groupId, String? teamId, DateTime date,
+      {bool requestApproval = false}) async {
+    if (requestApproval) {
+      sent++;
+      state='pending';
+    }
+    return AttendanceGate(state);
+  }
+}
+
 class _RecordingManpowerApi extends ManpowerApi {
   _RecordingManpowerApi() : super(baseUrl:'https://cytechbd.com/api/v1/manpower');
   int bootstrapCalls=0;
@@ -1491,10 +1578,13 @@ class _RecordingManpowerApi extends ManpowerApi {
   Map<String,String>? lastEventFields;
   Map<String,String>? permitUpload,reportQuery;
   Map<String,String>? checkedDay;
+  int publishStatus=409;
+  bool pendingLate=false;
+  Object? lateFields;
   @override Future<dynamic> multipartRequest(String method,String path,Map<String,String> fields,
       {required Map<String,String> files})async{
     expect(path,'/attendance/publish');
-    throw ManpowerApiException(409,'Attendance has already been published.');
+    throw ManpowerApiException(publishStatus,'Attendance cannot be published.');
   }
   @override Future<dynamic> multipart(String path,Map<String,String> fields,
       {required String fileField,required String filePath})async{
@@ -1513,6 +1603,10 @@ class _RecordingManpowerApi extends ManpowerApi {
 
   Map<String,dynamic> snapshot()=>{
     'currentUserId':'admin-1',
+    if(pendingLate)'lateAttendanceRequests':[{
+      'id':'r1','requesterName':'QA Supervisor','groupName':'Plant','teamName':'Team North',
+      'workDate':'2026-12-16T00:00:00',
+    }],
     'overtimeMultiplier':1.5,
     'people':[{
       'id':'admin-1','name':'Cytech Admin','username':'cytech',
@@ -1524,6 +1618,15 @@ class _RecordingManpowerApi extends ManpowerApi {
 
   @override
   Future<dynamic> request(String method,String path,{Object? body}) async {
+    if(method=='POST'&&path=='/attendance/late-requests'){
+      lateFields=body;
+      return {'status':'pending','published':false};
+    }
+    if(method=='POST'&&path=='/attendance/late-requests/r1/decide'){
+      lateFields=body;
+      pendingLate=false;
+      return {'success':true};
+    }
     if(method=='GET'&&path.startsWith('/attendance/published?')){
       checkedDay=Uri.parse(path).queryParameters;
       return {'published':false};
