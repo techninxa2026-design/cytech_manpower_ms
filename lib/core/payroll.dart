@@ -51,14 +51,14 @@ class PayrollEngine {
       final t=b.createdAt.compareTo(a.createdAt);
       return t==0?b.id.compareTo(a.id):t;
     });
-    // Only the most recently published report per group+date is payroll-effective.
-    // A worker on two different groups on the same day has two distinct assignments.
-    final uniqueDates=<String>{};
+    // A second team in the same group has its own report. Exclude only
+    // superseded copies of the same group, team and work date.
+    final uniqueDates=<(String, String?, String)>{};
     for(final report in reports){
       if(report.isSuperseded==true)continue; // SQL is authoritative for corrections.
       if(!report.date.startsWith(monthPrefix))continue;
       if(groupId!=null&&report.groupId!=groupId)continue;
-      if(!uniqueDates.add(report.groupId+'|'+report.date))continue;
+      if(!uniqueDates.add((report.groupId, report.teamId, report.date)))continue;
       final groups=store.groups.where((g)=>g.id==report.groupId);
       final groupName=report.groupName.isNotEmpty?report.groupName:
         (groups.isEmpty?'Archived group':groups.first.name);
