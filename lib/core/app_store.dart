@@ -49,13 +49,37 @@ class GroupMember {
     assignedOn:(m['assignedOn'] ?? dayKey(DateTime.now())) as String);
   Map<String,dynamic> toJson()=>{'personId':personId,'role':role,'assignedOn':assignedOn};
 }
+String canonicalTeamRole(String value) {
+  final role=value.trim().toLowerCase();
+  return const {'team leader','teamleader','team_leader','team-leader'}.contains(role)
+      ? 'supervisor' : role;
+}
+
 class GroupTeamAssignment {
-  GroupTeamAssignment({required this.teamId,required this.role,required this.assignedOn});
+  GroupTeamAssignment({required this.teamId,required this.role,required this.assignedOn,
+    this.memberRoles});
   final String teamId,role,assignedOn;
+  // Server-calculated roles for this exact group/team pair. A missing entry
+  // in a supplied roster is a denial. Older servers omit the map entirely.
+  final Map<String,String>? memberRoles;
   factory GroupTeamAssignment.fromJson(Map<String,dynamic> m)=>GroupTeamAssignment(
-    teamId:m['teamId'] as String,role:(m['role']??'auto') as String,
+    teamId:m['teamId'] as String,role:canonicalTeamRole((m['role']??'auto') as String),
+    memberRoles:m['memberRoles']==null?null:Map<String,String>.from(m['memberRoles'] as Map),
     assignedOn:(m['assignedOn']??dayKey(DateTime.now())) as String);
-  Map<String,dynamic> toJson()=>{'teamId':teamId,'role':role,'assignedOn':assignedOn};
+  Map<String,dynamic> toJson({bool includeRoles=true})=>{
+    'teamId':teamId,'role':role,'assignedOn':assignedOn,
+    if(includeRoles&&memberRoles!=null)'memberRoles':memberRoles
+  };
+
+  String roleFor(Person person,{bool multipleTeams=false}) {
+    if(!person.isActive||person.isDeleted||person.isAdmin)return '';
+    final requested=canonicalTeamRole(person.requestedRole);
+    final approved=memberRoles;
+    final value=approved!=null?canonicalTeamRole(approved[person.id]??''):
+      role=='auto'?(multipleTeams&&requested=='supervisor'?'member':requested):
+      role=='supervisor'&&requested!='supervisor'?'member':role;
+    return const {'member','supervisor','engineer'}.contains(value)?value:'';
+  }
 }
 
 class WorkGroup {
@@ -76,7 +100,7 @@ class WorkGroup {
     'imageBase64':imageBase64,'members':members.map((e)=>e.toJson()).toList(),
     'teamAssignments':teamAssignments.map((e)=>e.toJson()).toList()};
   String roleOf(String userId) {
-    for(final m in members){if(m.personId==userId)return m.role;}
+    for(final m in members){if(m.personId==userId)return canonicalTeamRole(m.role);}
     return '';
   }
 }
@@ -366,37 +390,52 @@ class AppStore extends ChangeNotifier {
   CrewTeam team(String id)=>teams.firstWhere((t)=>t.id==id);
   List<String> get allTeamMemberIds=>teams.expand((t)=>t.memberIds).toSet().toList();
   List<CrewTeam> get visibleTeams=>isAdmin?teams:teams.where((t)=>t.memberIds.contains(currentUserId)).toList();
-  List<WorkGroup> get visibleGroups=>isAdmin?groups:groups.where((g)=>g.members.any((m)=>m.personId==currentUserId)).toList();
+  List<WorkGroup> get visibleGroups=>isAdmin?groups:groups.where(canSee).toList();
+  bool isWorker(Person p,{WorkGroup? group})=>p.isActive&&!p.isDeleted&&!p.isAdmin&&
+    canonicalTeamRole(p.requestedRole)!='engineer'&&
+    (group==null?!groups.any((g)=>g.roleOf(p.id)=='engineer'):group.roleOf(p.id)!='engineer');
+
+  List<CrewTeam> get schedulingTeams {
+    if(isAdmin)return teams;
+    final legacy=groups.any((g)=>g.teamAssignments.isEmpty&&
+      const {'supervisor','engineer'}.contains(g.roleOf(currentUserId)));
+    return visibleTeams.where((team){
+      final linked=groups.where((g)=>g.teamAssignments.any((l)=>l.teamId==team.id));
+      return linked.isEmpty?legacy:linked.any((g)=>
+        const {'supervisor','engineer'}.contains(roomRole(g,team.id,currentUserId)));
+    }).toList();
+  }
+  bool _multipleTeams(List<GroupTeamAssignment> links,String id) {
+    final assigned=links.map((l)=>l.teamId).toSet();
+    return teams.where((t)=>assigned.contains(t.id)&&t.memberIds.contains(id)).take(2).length>1;
+  }
   List<GroupTeamAssignment> roomLinks(WorkGroup g)=>isAdmin?g.teamAssignments:
-    g.teamAssignments.where((l)=>teams.any((t)=>t.id==l.teamId&&
-      t.memberIds.contains(currentUserId))).toList();
+    g.teamAssignments.where((link)=>roomRole(g,link.teamId,currentUserId).isNotEmpty).toList();
   List<String> roomMemberIds(WorkGroup g,String? teamId){
-    if(teamId==null)return g.teamAssignments.isEmpty?g.members.map((m)=>m.personId).toList():[];
-    if(!g.teamAssignments.any((link)=>link.teamId==teamId))return [];
-    final matching=teams.where((team)=>team.id==teamId);
-    if(matching.isEmpty)return [];
-    return matching.first.memberIds.where((id)=>people.any((person)=>
-        person.id==id&&person.isActive&&!person.isDeleted&&!person.isAdmin)).toSet().toList();
+    if(!canEnterTeam(g,teamId))return [];
+    if(teamId==null)return g.members.map((m)=>m.personId).toList();
+    final link=g.teamAssignments.where((x)=>x.teamId==teamId).firstOrNull;
+    final roster=teams.where((t)=>t.id==teamId).firstOrNull;
+    if(link==null||roster==null)return [];
+    final members=roster.memberIds.toSet();
+    return people.where((p)=>members.contains(p.id)&&link.roleFor(p).isNotEmpty)
+      .map((p)=>p.id).toList();
   }
   String roomRole(WorkGroup g,String? teamId,String userId){
     if(teamId==null)return g.teamAssignments.isEmpty?(isAdmin&&userId==currentUserId?'admin':g.roleOf(userId)):'';
     final link=g.teamAssignments.where((x)=>x.teamId==teamId).firstOrNull;
     if(link==null)return '';
     if(isAdmin&&userId==currentUserId)return 'admin';
-    if(!roomMemberIds(g,teamId).contains(userId))return '';
-    if(link.role!='auto')return link.role;
-    final requested=person(userId).requestedRole;
-    return ['member','supervisor','engineer'].contains(requested)?requested:'member';
+    if(!teams.any((t)=>t.id==teamId&&t.memberIds.contains(userId)))return '';
+    final profile=people.where((p)=>p.id==userId).firstOrNull;
+    return profile==null?'':link.roleFor(profile,multipleTeams:
+      link.memberRoles==null&&link.role=='auto'&&_multipleTeams(g.teamAssignments,userId));
   }
   List<String> attendanceWorkerIds(WorkGroup g,String? teamId){
-    final active={for(final p in people)if(p.isActive&&!p.isDeleted&&!p.isAdmin)p.id:p};
-    final role=g.teamAssignments.where((link)=>link.teamId==teamId).firstOrNull?.role;
-    return roomMemberIds(g,teamId).where((id){
-      final worker=active[id];
-      if(worker==null)return false;
-      final effectiveRole=teamId==null?g.roleOf(id):role=='auto'?worker.requestedRole:role;
-      return effectiveRole!='engineer';
-    }).toSet().toList();
+    final ids=roomMemberIds(g,teamId).toSet();
+    final link=g.teamAssignments.where((x)=>x.teamId==teamId).firstOrNull;
+    return people.where((p)=>ids.contains(p.id)&&isWorker(p,group:g)&&
+      link?.roleFor(p)!='engineer').map((p)=>p.id).toList();
   }
   bool canEnterTeam(WorkGroup g,String? teamId)=>isAdmin?
     (teamId==null?g.teamAssignments.isEmpty:g.teamAssignments.any((l)=>l.teamId==teamId)):
@@ -421,8 +460,10 @@ class AppStore extends ChangeNotifier {
     .where((e)=>e.groupId==groupId&&e.teamId==teamId).toList()
     ..sort((a,b)=>b.startDate.compareTo(a.startDate)==0?
       b.createdAt.compareTo(a.createdAt):b.startDate.compareTo(a.startDate));
-  bool canSee(WorkGroup g)=>isAdmin||g.members.any((m)=>m.personId==currentUserId);
-  bool canPublish(WorkGroup g)=>isAdmin||g.roleOf(currentUserId)=='supervisor';
+  bool canSee(WorkGroup g)=>isAdmin||(g.teamAssignments.isEmpty
+    ?g.members.any((m)=>m.personId==currentUserId):roomLinks(g).isNotEmpty);
+  bool canPublish(WorkGroup g)=>isAdmin||(g.teamAssignments.isEmpty
+    ?canPublishTeam(g,null):roomLinks(g).any((l)=>canPublishTeam(g,l.teamId)));
   bool canComplain(WorkGroup g)=>g.roleOf(currentUserId)=='engineer'&&!isAdmin;
   bool canReview(WorkGroup g)=>canPublish(g);
   bool get hasEngineerRole=>signedIn&&!isAdmin&&groups.any((g)=>g.roleOf(currentUserId)=='engineer');
@@ -683,9 +724,9 @@ class AppStore extends ChangeNotifier {
         final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
         if(match.isEmpty)continue;
         final candidate=match.first;
-        final role=link.role=='auto'?
-          (['member','supervisor','engineer'].contains(candidate.requestedRole)
-            ?candidate.requestedRole:'member'):link.role;
+        final role=link.roleFor(candidate,multipleTeams:
+          link.memberRoles==null&&link.role=='auto'&&_multipleTeams(links,id));
+        if(role.isEmpty)continue;
         final old=desired[id];
         if(old==null||priority(role)>priority(old.role))
           desired[id]=GroupMember(personId:id,role:role,assignedOn:link.assignedOn);
@@ -722,7 +763,7 @@ class AppStore extends ChangeNotifier {
     if(!isAdmin||!canEnterTeam(g,teamId))throw StateError('Only Admin can manage work events.');
     final ids=memberIds.toSet().toList();
     if(title.trim().length<3||ids.isEmpty||ids.any((id)=>
-      !roomMemberIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
+      !attendanceWorkerIds(g,teamId).contains(id)))throw ArgumentError('Enter title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)throw ArgumentError('End date must follow the start date.');
     final index=editing==null?-1:workEvents.indexWhere((e)=>e.id==editing.id&&e.groupId==groupId&&e.teamId==teamId);
     if(editing!=null&&(index<0||workEvents[index].completed||workEvents[index].version!=editing.version)){
@@ -933,13 +974,16 @@ class AppStore extends ChangeNotifier {
     overtimeMultiplier=value;changed();
   }
   void createWorkNotice({required String company,required String location,required DateTime date,
-    required String reportingTime,required List<String> memberIds,String instructions=''}){
+    required String reportingTime,required List<String> memberIds,String instructions='',String? teamId}){
     if(!canPublishWorkNotice)throw StateError('Supervisor or Admin only');
     if(company.trim().isEmpty||location.trim().isEmpty||reportingTime.trim().isEmpty||memberIds.isEmpty){
       throw ArgumentError('Company, location, reporting time and selected members required');
     }
-    if(memberIds.any((id)=>!allTeamMemberIds.contains(id)))throw StateError('Workers must be registered team members');
-    workNotices.insert(0,WorkNotice(id:newId(),authorId:currentUserId,company:company.trim(),
+    final crew=schedulingTeams.where((t)=>t.id==teamId).firstOrNull;
+    if(crew==null||memberIds.any((id)=>!crew.memberIds.contains(id)||!isWorker(person(id)))){
+      throw StateError('Choose workers from a team you manage.');
+    }
+    workNotices.insert(0,WorkNotice(id:newId(),authorId:currentUserId,teamId:teamId,company:company.trim(),
       location:location.trim(),date:dayKey(date),reportingTime:reportingTime,
       memberIds:memberIds.toSet().toList(),createdAt:DateTime.now().toIso8601String(),
       instructions:instructions.trim()));

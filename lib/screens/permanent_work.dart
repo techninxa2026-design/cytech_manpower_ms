@@ -95,7 +95,7 @@ class _PermanentWorkCenterState extends State<PermanentWorkCenter> {
           SectionTitle(store.isAdmin?'Permanent workers (audit)':'My permanent workers',
             action:permanent.length.toString()+' ACTIVE'),
           if(permanent.isEmpty)const EmptyPanel(title:'No permanent workers yet',
-            message:'Select workers and enable Make permanent in a new work notice.'),
+            message:'An admin can mark workers as permanent in Teams.'),
           for(final item in permanent)Padding(
             padding:const EdgeInsets.only(bottom:9),child:CyCard(child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[

@@ -43,7 +43,7 @@ class TeamWorkEventsController extends GetxController {
   bool get canViewPo=>store.isAdmin||store.canReviewGroup(groupId);
   List<String> get workers{
     final g=store.groups.where((g)=>g.id==groupId).firstOrNull;
-    return g==null?[]:store.roomMemberIds(g,teamId);
+    return g==null?[]:store.attendanceWorkerIds(g,teamId);
   }
   void toggleMember(String id){
     if(selectedWorkers.contains(id)){selectedWorkers.remove(id);}

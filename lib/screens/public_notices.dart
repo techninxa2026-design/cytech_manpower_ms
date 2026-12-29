@@ -182,10 +182,11 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
     final store=widget.store;
     if(!store.canPublishWorkNotice)return const Scaffold(body:Center(
       child:Text('Engineer, Supervisor or Admin access required')));
-    final ownedTeams=store.visibleTeams;
-    final effectiveTeamId=teamFilter.isNotEmpty?teamFilter:
+    final ownedTeams=store.schedulingTeams;
+    final effectiveTeamId=ownedTeams.any((t)=>t.id==teamFilter)?teamFilter:
       (ownedTeams.length==1?ownedTeams.single.id:'');
-    final teamIds=effectiveTeamId.isEmpty?<String>[]:store.team(effectiveTeamId).memberIds;
+    final teamIds=effectiveTeamId.isEmpty?<String>[]:store.team(effectiveTeamId)
+        .memberIds.where((id)=>store.isWorker(store.person(id))).toList();
     final people=teamIds.toSet().map(store.person).where((p)=>
       !p.isDeleted&&p.isActive&&
       (p.name.toLowerCase().contains(search.text.toLowerCase())||
@@ -277,7 +278,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
               label:const Text('REQUEST ENGINEER APPROVAL'),
               onPressed:()async{
                 try{
-                  if(effectiveTeamId.isEmpty||selected.isEmpty)
+                  if(effectiveTeamId.isEmpty||selected.isEmpty||!selected.every(teamIds.contains))
                     throw StateError('Choose a team and workers first.');
                   await store.requestPermanentApprovalRemote(
                     teamId:effectiveTeamId,date:date,company:company.text,
@@ -303,7 +304,7 @@ class _WorkNoticeEditorState extends State<WorkNoticeEditor>{
                     reportingTime:formattedTime,memberIds:selected.toList(),
                     teamId:effectiveTeamId,instructions:instructions.text);
                 }else{
-                  store.createWorkNotice(company:company.text,location:location.text,date:date,
+                  store.createWorkNotice(company:company.text,location:location.text,date:date,teamId:effectiveTeamId,
                     reportingTime:formattedTime,memberIds:selected.toList(),instructions:instructions.text);
                 }
                 if(context.mounted)Navigator.pop(context);

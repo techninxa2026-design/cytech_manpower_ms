@@ -222,7 +222,7 @@ class _EntryFlowState extends State<EntryFlow>{
                   decoration:const InputDecoration(prefixIcon:Icon(Icons.badge_outlined)),
                   items:const [
                     DropdownMenuItem(value:'member',child:Text('Member')),
-                    DropdownMenuItem(value:'supervisor',child:Text('Supervisor')),
+                    DropdownMenuItem(value:'supervisor',child:Text('Supervisor / Team Leader',overflow:TextOverflow.ellipsis)),
                     DropdownMenuItem(value:'engineer',child:Text('Engineer'))
                   ],
                   onChanged:submitting?null:(role){
@@ -231,7 +231,7 @@ class _EntryFlowState extends State<EntryFlow>{
                 ),
                 const SizedBox(height:7),
                 Text(switch(requestedRole){
-                  'supervisor'=>'Supervisors publish attendance and notices in assigned groups.',
+                  'supervisor'=>'Team Leaders publish attendance and notices for their assigned teams.',
                   'engineer'=>'Engineers report issues and review attendance in assigned groups.',
                   _=>'Members receive assigned work notices and group conversations.'
                 },style:const TextStyle(color:cyMuted,fontSize:11,height:1.45)),

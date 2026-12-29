@@ -631,7 +631,7 @@ class _MainShellState extends State<MainShell>{
     const SectionTitle('Account & application'),
     CyCard(child:Column(children:[
       ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.people_alt_outlined,color:cyOrange),
-        title:Text(store is ProductionAppStore?'Registered workers':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
+        title:Text(store is ProductionAppStore?'Registered users':'Registered demo users',style:const TextStyle(fontWeight:FontWeight.w800)),
         trailing:Text(store.people.length.toString())),
       const Divider(),
       ListTile(contentPadding:EdgeInsets.zero,

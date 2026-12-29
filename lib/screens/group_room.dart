@@ -136,7 +136,7 @@ class _GroupRoomState extends State<GroupRoom>{
               style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:15)),
             const SizedBox(height:4),
             Text(s.roomMemberIds(g,widget.teamId).length.toString()+
-              ' MEMBERS · '+s.roomRole(g,widget.teamId,s.currentUserId).toUpperCase(),
+              ' MEMBERS · '+(s.roomRole(g,widget.teamId,s.currentUserId)=='supervisor'?'TEAM LEADER':s.roomRole(g,widget.teamId,s.currentUserId).toUpperCase()),
               style:const TextStyle(color:Color(0xFFB1C8D9),fontSize:10,
                 fontWeight:FontWeight.w800,letterSpacing:.4))
           ])),
@@ -898,7 +898,15 @@ class _AttendanceEditorState extends State<AttendanceEditor> with WidgetsBinding
     try{
       final options=await widget.store.attendanceRouting(widget.groupId,widget.teamId);
       if(!mounted)return;
-      final ids=options.workerIds??widget.store.attendanceWorkerIds(widget.store.group(widget.groupId),widget.teamId);
+      final group=widget.store.group(widget.groupId);
+      final eligible=widget.store.attendanceWorkerIds(group,widget.teamId).toSet();
+      final ids=options.workerIds?.where(eligible.contains)??eligible;
+      for(final field in overtimeFields.values){field.dispose();}
+      invalidOvertime.clear();
+      overtimeFields.clear();
+      status.clear();
+      hours.clear();
+      overtime.clear();
       final permanent=options.permanentWorkerIds.toSet();
       setState((){
         routing=options;
