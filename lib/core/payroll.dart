@@ -84,7 +84,8 @@ class PayrollEngine {
           overtimeMultiplier:multiplier,regularPay:regularPay,overtimePay:overtimePay));
       }
     }
-    final sorted=rows.values.toList()
+    // A role change must not erase payable work from an earlier period.
+    final sorted=rows.values.where((row)=>row.lines.isNotEmpty||store.isWorker(row.person)).toList()
       ..sort((a,b){final x=b.gross.compareTo(a.gross);return x==0?
           a.person.name.compareTo(b.person.name):x;});
     for(final worker in sorted){

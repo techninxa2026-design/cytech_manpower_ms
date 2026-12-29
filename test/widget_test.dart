@@ -391,6 +391,8 @@ void main(){
   test('only the approved team gets leader powers and engineer profiles never become workers',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
+      final supervisor=store.people.indexWhere((p)=>p.id=='ayesha');
+      store.people[supervisor]=Person(id:'ayesha',name:'Ayesha',username:'ayesha',requestedRole:'supervisor');
       store.people.add(Person(id:'new-eng',name:'Engineer',username:'new-eng',requestedRole:'engineer'));
       store.saveTeam(id:'alpha',name:'Alpha',description:'',members:['ayesha','new-eng','rafi']);
       store.saveTeam(id:'beta',name:'Beta',description:'',members:['ayesha','tanvir']);
@@ -400,12 +402,15 @@ void main(){
         'teamId':'alpha','role':'member','assignedOn':'2026-12-01',
         'memberRoles':{'ayesha':'Team Leader','new-eng':'member','rafi':'member'}
       });
-      final beta=GroupTeamAssignment(teamId:'beta',role:'member',assignedOn:'2026-12-01');
+      final beta=GroupTeamAssignment(teamId:'beta',role:'auto',assignedOn:'2026-12-01');
       final other=GroupTeamAssignment(teamId:'private',role:'auto',assignedOn:'2026-12-01');
       store.saveGroupTeams(gid,[alpha,beta,other]);
       final g=WorkGroup.fromJson(store.group(gid).toJson());
       store.demoAs('ayesha');
       expect(store.roomLinks(g).map((l)=>l.teamId),['alpha','beta']);
+      expect(store.roomRole(g,'beta','ayesha'),'member');
+      expect(PayrollEngine.month(store,DateTime(2026,1)).workers.map((w)=>w.person.id),
+        isNot(contains('new-eng')));
       expect(store.canPublishTeam(g,'alpha'),isTrue);
       expect(store.canEnterTeam(g,'beta'),isTrue);
       expect(store.canPublishTeam(g,'beta'),isFalse);
@@ -428,6 +433,16 @@ void main(){
         assignedOn:'2026-12-01'),beta,other]);
       store.demoAs('ayesha');
       expect(store.canPublishTeam(store.group(gid),'alpha'),isFalse);
+    }finally{store.dispose();}
+  });
+
+  test('Android sends a scoped supervisor approval with the selected person, team and group',()async{
+    final api=_RecordingManpowerApi()..token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      await store.assignUserRemote(userId:'lead',teamId:'alpha',groupId:'site',role:'Team Leader');
+      expect(api.lastRoleApproval,{'teamId':'alpha','groupId':'site','role':'supervisor'});
     }finally{store.dispose();}
   });
 
@@ -1622,6 +1637,7 @@ class _RecordingManpowerApi extends ManpowerApi {
   int bootstrapCalls=0;
   bool failNextBootstrap=false;
   Completer<Map<String,dynamic>>? nextBootstrap;
+  Map<String,dynamic>? lastRoleApproval;
   Map<String,dynamic>? lastWorkerRequest;
   Map<String,dynamic>? lastTeamRequest;
   Map<String,dynamic>? lastGroupTeamsRequest;
@@ -1671,6 +1687,10 @@ class _RecordingManpowerApi extends ManpowerApi {
 
   @override
   Future<dynamic> request(String method,String path,{Object? body}) async {
+    if(method=='POST'&&path=='/users/lead/assign'){
+      lastRoleApproval=Map<String,dynamic>.from(body! as Map);
+      return {'userId':'lead','groupId':'site','role':'supervisor'};
+    }
     if(method=='POST'&&path=='/attendance/late-requests'){
       lateFields=body;
       return {'status':'pending','published':false};

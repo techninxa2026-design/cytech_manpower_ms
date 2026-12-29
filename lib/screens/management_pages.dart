@@ -547,7 +547,7 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
                   initialValue:roles[team.id]??'auto',
                   isExpanded:true,
                   decoration:const InputDecoration(
-                    helperText:'Set individual Team Leaders in Users & roles.'),
+                    helperText:'For supervisors in several teams, assign each Team Leader role in Users & roles.'),
                   items:const [
                     DropdownMenuItem(value:'auto',child:Text('Registered role for each worker')),
                     DropdownMenuItem(value:'member',child:Text('All Members')),

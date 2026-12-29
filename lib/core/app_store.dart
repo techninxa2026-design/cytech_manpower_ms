@@ -71,12 +71,13 @@ class GroupTeamAssignment {
     if(includeRoles&&memberRoles!=null)'memberRoles':memberRoles
   };
 
-  String roleFor(Person person) {
+  String roleFor(Person person,{bool multipleTeams=false}) {
     if(!person.isActive||person.isDeleted||person.isAdmin)return '';
     final requested=canonicalTeamRole(person.requestedRole);
     final approved=memberRoles;
     final value=approved!=null?canonicalTeamRole(approved[person.id]??''):
-      role=='auto'?requested:role=='supervisor'&&requested!='supervisor'?'member':role;
+      role=='auto'?(multipleTeams&&requested=='supervisor'?'member':requested):
+      role=='supervisor'&&requested!='supervisor'?'member':role;
     return const {'member','supervisor','engineer'}.contains(value)?value:'';
   }
 }
@@ -404,6 +405,10 @@ class AppStore extends ChangeNotifier {
         const {'supervisor','engineer'}.contains(roomRole(g,team.id,currentUserId)));
     }).toList();
   }
+  bool _multipleTeams(List<GroupTeamAssignment> links,String id) {
+    final assigned=links.map((l)=>l.teamId).toSet();
+    return teams.where((t)=>assigned.contains(t.id)&&t.memberIds.contains(id)).take(2).length>1;
+  }
   List<GroupTeamAssignment> roomLinks(WorkGroup g)=>isAdmin?g.teamAssignments:
     g.teamAssignments.where((link)=>roomRole(g,link.teamId,currentUserId).isNotEmpty).toList();
   List<String> roomMemberIds(WorkGroup g,String? teamId){
@@ -423,7 +428,8 @@ class AppStore extends ChangeNotifier {
     if(isAdmin&&userId==currentUserId)return 'admin';
     if(!teams.any((t)=>t.id==teamId&&t.memberIds.contains(userId)))return '';
     final profile=people.where((p)=>p.id==userId).firstOrNull;
-    return profile==null?'':link.roleFor(profile);
+    return profile==null?'':link.roleFor(profile,multipleTeams:
+      link.memberRoles==null&&link.role=='auto'&&_multipleTeams(g.teamAssignments,userId));
   }
   List<String> attendanceWorkerIds(WorkGroup g,String? teamId){
     final ids=roomMemberIds(g,teamId).toSet();
@@ -718,7 +724,8 @@ class AppStore extends ChangeNotifier {
         final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
         if(match.isEmpty)continue;
         final candidate=match.first;
-        final role=link.roleFor(candidate);
+        final role=link.roleFor(candidate,multipleTeams:
+          link.memberRoles==null&&link.role=='auto'&&_multipleTeams(links,id));
         if(role.isEmpty)continue;
         final old=desired[id];
         if(old==null||priority(role)>priority(old.role))
