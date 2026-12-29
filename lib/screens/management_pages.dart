@@ -10,7 +10,7 @@ class TeamDetail extends StatelessWidget{
   const TeamDetail({super.key,required this.store,required this.teamId});
   final AppStore store;final String teamId;
   @override Widget build(BuildContext context)=>WorkforceReactive(store:store,builder:(context,_){
-    final matching=store.teams.where((t)=>t.id==teamId);
+    final matching=store.visibleTeams.where((t)=>t.id==teamId);
     if(matching.isEmpty)return const Scaffold(body:Center(child:Text('Team no longer exists')));
     final team=matching.first;
     return Scaffold(body:SafeArea(child:Column(children:[
@@ -99,7 +99,8 @@ class _TeamEditorState extends State<TeamEditor>{
     description=TextEditingController(text:old?.description??'');
     search=TextEditingController();
     members=(old?.memberIds??[]).toSet();
-    permanentMembers=(old?.permanentMemberIds??[]).toSet();
+    permanentMembers=(old?.permanentMemberIds??[]).where((id)=>
+        widget.store.isWorker(widget.store.person(id))).toSet();
     responsibleEngineerId=old?.permanentEngineerId;
   }
 
@@ -200,7 +201,19 @@ class _TeamEditorState extends State<TeamEditor>{
           decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
             hintText:'Search by name or username')),
         const SizedBox(height:10),
-        for(final p in people)
+        if(people.any(_engineerCandidate))...[
+          const FormLabel('Engineers'),
+          const Text('Select engineers for team access and approvals.',
+            style:TextStyle(fontSize:12,color:cyMuted)),
+          for(final p in people.where(_engineerCandidate))
+            CheckboxListTile(key:ValueKey('team_engineer_${p.id}'),
+              contentPadding:EdgeInsets.zero,secondary:PersonAvatar(p),
+              title:Text(p.name),subtitle:Text('@${p.username}'),
+              value:members.contains(p.id),activeColor:cyOrange,
+              onChanged:(v)=>_toggleMember(p.id,v==true)),
+        ],
+        if(people.any((p)=>widget.store.isWorker(p)))const FormLabel('Workers'),
+        for(final p in people.where((p)=>widget.store.isWorker(p)))
           Padding(padding:const EdgeInsets.only(bottom:8),child:CyCard(
             color:members.contains(p.id)?const Color(0xFFF0F9F4):Colors.white,
             child:Column(children:[
@@ -534,12 +547,12 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
                   initialValue:roles[team.id]??'auto',
                   isExpanded:true,
                   decoration:const InputDecoration(
-                    helperText:'Automatic uses the role registered for each worker.'),
+                    helperText:'Set individual Team Leaders in Users & roles.'),
                   items:const [
                     DropdownMenuItem(value:'auto',child:Text('Registered role for each worker')),
                     DropdownMenuItem(value:'member',child:Text('All Members')),
                     DropdownMenuItem(value:'engineer',child:Text('All Engineers')),
-                    DropdownMenuItem(value:'supervisor',child:Text('All Supervisors')),
+                    DropdownMenuItem(value:'supervisor',child:Text('Registered supervisors lead',overflow:TextOverflow.ellipsis)),
                   ],
                   onChanged:(v)=>setState(()=>roles[team.id]=v??'auto'),
                 ),

@@ -492,7 +492,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       List<GroupTeamAssignment> selected) async {
     if(!isAdmin)throw StateError('Admin access required');
     await _submit(()=>api.request('PUT','/groups/$groupId/teams',body:{
-      'teams':selected.map((e)=>e.toJson()).toList()
+      'teams':selected.map((e)=>e.toJson(includeRoles:false)).toList()
     }));
   }
 
@@ -626,8 +626,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }
   @override void createWorkNotice({required String company,required String location,
       required DateTime date,required String reportingTime,
-      required List<String> memberIds,String instructions=''}) =>
+      required List<String> memberIds,String instructions='',String? teamId}) =>
       _background(() => api.request('POST','/notices',body:{
+        if(teamId!=null)'teamId':teamId,
         'company':company,'location':location,'date':dayKey(date),
         'reportingTime':reportingTime,'memberIds':memberIds,'instructions':instructions
       }));
@@ -745,7 +746,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }) async {
     if(!isAdmin)throw StateError('Administrator access required.');
     await _submit(() => api.request('POST','/users/$userId/assign',body:{
-      'teamId':teamId,'groupId':groupId,'role':role
+      'teamId':teamId,'groupId':groupId,'role':canonicalTeamRole(role)
     }));
   }
 
@@ -762,7 +763,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
       throw StateError('Refresh the event before editing it.');
     }
     if(title.trim().length<3||members.isEmpty||
-       members.any((id)=>!roomMemberIds(g,teamId).contains(id)))
+       members.any((id)=>!attendanceWorkerIds(g,teamId).contains(id)))
       throw ArgumentError('Provide a title and select Team workers.');
     if(endDate!=null&&dayKey(endDate).compareTo(dayKey(startDate))<0)
       throw ArgumentError('End date cannot precede start date.');

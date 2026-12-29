@@ -16,7 +16,7 @@ class _UsersCenterState extends State<UsersCenter> {
   ProductionAppStore? get production=>
     store is ProductionAppStore ? store as ProductionAppStore : null;
   static const roles=<String,String>{
-    'member':'Member','supervisor':'Supervisor','engineer':'Engineer'
+    'member':'Member','supervisor':'Supervisor / Team Leader','engineer':'Engineer'
   };
   Future<void> save(Future<void> Function() operation) async {
     if(busy)return;
@@ -32,10 +32,10 @@ class _UsersCenterState extends State<UsersCenter> {
   }
   Widget roleDropdown(String role,ValueChanged<String?> change)=>
     DropdownButtonFormField<String>(
-      initialValue:roles.containsKey(role)?role:'member',
+      isExpanded:true,initialValue:roles.containsKey(role)?role:'member',
       decoration:const InputDecoration(labelText:'Workforce role'),
       items:roles.entries.map((entry)=>DropdownMenuItem(
-        value:entry.key,child:Text(entry.value))).toList(),
+        value:entry.key,child:Text(entry.value,overflow:TextOverflow.ellipsis))).toList(),
       onChanged:change);
   Future<void> edit(Person person) async {
     final name=TextEditingController(text:person.name);
@@ -72,7 +72,7 @@ class _UsersCenterState extends State<UsersCenter> {
                 value:active,
                 onChanged:person.id==store.currentUserId?null:(v)=>update(()=>active=v)),
               const InfoBanner('Requested role is not an approved group role. '
-                'Use Assign group role to approve Supervisor/Engineer access.',
+                'Use Assign role to approve access for a specific team.',
                 color:cyNavy),
               const SizedBox(height:14),
               FilledButton(
@@ -99,8 +99,23 @@ class _UsersCenterState extends State<UsersCenter> {
     if(store.teams.isEmpty||store.groups.isEmpty){
       toast(context,'Create a team and group before assigning a user.');return;
     }
-    String team=store.teams.first.id,group=store.groups.first.id;
-    var role=roles.containsKey(person.requestedRole)?person.requestedRole:'member';
+    String? team;
+    WorkGroup? group;
+    final preferred=roles.containsKey(person.requestedRole)?person.requestedRole:'member';
+    var role=preferred;
+    List<CrewTeam> choices(WorkGroup? selected){
+      if(selected==null)return [];
+      if(selected.teamAssignments.isEmpty)return store.teams;
+      final ids=selected.teamAssignments.map((l)=>l.teamId).toSet();
+      return store.teams.where((t)=>ids.contains(t.id)).toList();
+    }
+    void pickTeam(String? id){
+      team=id;
+      final selected=group;
+      final current=selected==null?'':store.roomRole(selected,
+        selected.teamAssignments.isEmpty?null:id,person.id);
+      role=roles.containsKey(current)?current:preferred;
+    }
     await showModalBottomSheet<void>(context:context,useSafeArea:true,
       isScrollControlled:true,showDragHandle:true,backgroundColor:cyCanvas,
       builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>
@@ -108,31 +123,39 @@ class _UsersCenterState extends State<UsersCenter> {
           MediaQuery.of(sheet).viewInsets.bottom+25),
           child:Column(mainAxisSize:MainAxisSize.min,
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            const Text('Approve group access',style:TextStyle(
+            const Text('Assign a team role',style:TextStyle(
               fontSize:23,fontWeight:FontWeight.w900,color:cyNavy)),
             const SizedBox(height:7),
             Text(person.name,style:const TextStyle(color:cyMuted)),
             const SizedBox(height:15),
             DropdownButtonFormField<String>(
-              initialValue:team,decoration:const InputDecoration(labelText:'Team'),
-              items:store.teams.map((t)=>DropdownMenuItem(value:t.id,
-                child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
-              onChanged:(v){if(v!=null)update(()=>team=v);}),
-            const SizedBox(height:11),
-            DropdownButtonFormField<String>(
-              initialValue:group,decoration:const InputDecoration(labelText:'Group'),
+              key:const ValueKey('assign_group'),isExpanded:true,
+              initialValue:group?.id,decoration:const InputDecoration(labelText:'Group'),
               items:store.groups.map((g)=>DropdownMenuItem(value:g.id,
                 child:Text(g.name,overflow:TextOverflow.ellipsis))).toList(),
-              onChanged:(v){if(v!=null)update(()=>group=v);}),
+              onChanged:(v){if(v!=null)update((){
+                group=store.group(v);
+                final teams=choices(group);
+                pickTeam(teams.length==1?teams.single.id:null);
+              });}),
             const SizedBox(height:11),
-            roleDropdown(role,(v){if(v!=null)update(()=>role=v);}),
+            DropdownButtonFormField<String>(
+              key:ValueKey(group?.id),isExpanded:true,
+              initialValue:team,decoration:const InputDecoration(labelText:'Team'),
+              items:choices(group).map((t)=>DropdownMenuItem(value:t.id,
+                child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
+              onChanged:group==null?null:(v)=>update(()=>pickTeam(v))),
+            const SizedBox(height:11),
+            if(team!=null)KeyedSubtree(
+              key:ValueKey([group?.id,team].join('/')),
+              child:roleDropdown(role,(v){if(v!=null)update(()=>role=v);})),
             const SizedBox(height:14),
-            const InfoBanner('Assigns the worker to the team and authorizes '
-              'this role in the selected group only.',color:cyNavy),
+            const InfoBanner('A Team Leader can publish attendance and notices for this team. '
+              'Choose Member to remove leadership and keep team access.',color:cyNavy),
             const SizedBox(height:14),
-            FilledButton(onPressed:busy||production==null?null:()=>
+            FilledButton(onPressed:busy||production==null||team==null||group==null?null:()=>
               save(()=>production!.assignUserRemote(
-                userId:person.id,teamId:team,groupId:group,role:role)),
+                userId:person.id,teamId:team!,groupId:group!.id,role:role)),
               child:Text(busy?'SAVING…':'APPROVE & ASSIGN')),
           ]))),
     );
@@ -314,11 +337,18 @@ class _UsersCenterState extends State<UsersCenter> {
               const StatusPill('AWAITING ASSIGNMENT',
                 tint:Color(0xFF8C5B18),background:Color(0xFFFFF0D6))
           ]),
-          for(final group in store.groups.where((g)=>
-            g.members.any((m)=>m.personId==person.id)))
-            Padding(padding:const EdgeInsets.only(top:7),
-              child:Text(group.name+' · '+group.roleOf(person.id),
-                style:const TextStyle(color:cyMuted,fontSize:11))),
+          for(final group in store.groups.where((g)=>g.members.any((m)=>m.personId==person.id)))...[
+            if(group.teamAssignments.isEmpty)
+              Padding(padding:const EdgeInsets.only(top:7),
+                child:Text([group.name,roles[group.roleOf(person.id)]].join(' · '),
+                  style:const TextStyle(color:cyMuted,fontSize:11))),
+            for(final link in group.teamAssignments.where((l)=>
+                store.roomRole(group,l.teamId,person.id).isNotEmpty))
+              Padding(padding:const EdgeInsets.only(top:7),
+                child:Text([group.name,store.team(link.teamId).name,
+                  roles[store.roomRole(group,link.teamId,person.id)]].join(' · '),
+                  style:const TextStyle(color:cyMuted,fontSize:11))),
+          ],
           if(person.isAdmin&&person.id!=store.currentUserId)
             const Padding(padding:EdgeInsets.only(top:10),
               child:Text('Other administrator accounts are protected. '

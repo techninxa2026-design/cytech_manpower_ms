@@ -46,6 +46,8 @@ void main(){
   test('Team Work Events stay isolated and Admin permanently deletes records',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
+      // Keep the PO participants outside the group engineer roster.
+      store.saveTeam(id:'team-2',name:'Review team',description:'',members:['sadia']);
       store.saveGroupTeams('group-1',[
         GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
         GroupTeamAssignment(teamId:'team-2',role:'engineer',assignedOn:'2026-12-14')
@@ -94,6 +96,8 @@ void main(){
   test('attendance routing reuses company, identifies permanent workers and isolates selected engineer',()async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
+      // Keep the PO participants outside the group engineer roster.
+      store.saveTeam(id:'team-2',name:'Review team',description:'',members:['sadia']);
       store.saveGroupTeams('group-1',[
         GroupTeamAssignment(teamId:'team-1',role:'auto',assignedOn:'2026-12-14'),
         GroupTeamAssignment(teamId:'team-2',role:'engineer',assignedOn:'2026-12-14')
@@ -381,6 +385,49 @@ void main(){
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
       expect(store.group('group-2').teamAssignments.length,1);
+    }finally{store.dispose();}
+  });
+
+  test('only the approved team gets leader powers and engineer profiles never become workers',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      store.people.add(Person(id:'new-eng',name:'Engineer',username:'new-eng',requestedRole:'engineer'));
+      store.saveTeam(id:'alpha',name:'Alpha',description:'',members:['ayesha','new-eng','rafi']);
+      store.saveTeam(id:'beta',name:'Beta',description:'',members:['ayesha','tanvir']);
+      store.saveTeam(id:'private',name:'Private',description:'',members:['sadia']);
+      final gid=store.saveGroup(name:'Test site',description:'Team role regression');
+      final alpha=GroupTeamAssignment.fromJson({
+        'teamId':'alpha','role':'member','assignedOn':'2026-12-01',
+        'memberRoles':{'ayesha':'Team Leader','new-eng':'member','rafi':'member'}
+      });
+      final beta=GroupTeamAssignment(teamId:'beta',role:'member',assignedOn:'2026-12-01');
+      final other=GroupTeamAssignment(teamId:'private',role:'auto',assignedOn:'2026-12-01');
+      store.saveGroupTeams(gid,[alpha,beta,other]);
+      final g=WorkGroup.fromJson(store.group(gid).toJson());
+      store.demoAs('ayesha');
+      expect(store.roomLinks(g).map((l)=>l.teamId),['alpha','beta']);
+      expect(store.canPublishTeam(g,'alpha'),isTrue);
+      expect(store.canEnterTeam(g,'beta'),isTrue);
+      expect(store.canPublishTeam(g,'beta'),isFalse);
+      expect(store.canPublishTeam(g,null),isFalse);
+      expect(store.canEnterTeam(g,'private'),isFalse);
+      expect(store.roomMemberIds(g,'private'),isEmpty);
+      expect(store.schedulingTeams.map((t)=>t.id),isNot(contains('beta')));
+      expect(store.attendanceWorkerIds(g,'alpha'),unorderedEquals(['ayesha','rafi']));
+      expect(()=>store.createWorkNotice(company:'Bad',location:'Site',date:DateTime.now(),
+        reportingTime:'08:00',teamId:'beta',memberIds:['tanvir']),throwsStateError);
+      await expectLater(store.postAttendance(gid,DateTime.now(),{'ayesha':true,'tanvir':true},
+        teamId:'beta',permit:evidence),throwsStateError);
+      await store.postAttendance(gid,DateTime.now(),{'ayesha':true,'rafi':false},
+        teamId:'alpha',permit:evidence);
+      expect(store.attendance.first.teamId,'alpha');
+      store.demoAs('admin');
+      expect(()=>store.createWorkEvent(groupId:gid,teamId:'alpha',title:'Cable tests',
+        startDate:DateTime.now(),memberIds:['new-eng']),throwsArgumentError);
+      store.saveGroupTeams(gid,[GroupTeamAssignment(teamId:'alpha',role:'member',
+        assignedOn:'2026-12-01'),beta,other]);
+      store.demoAs('ayesha');
+      expect(store.canPublishTeam(store.group(gid),'alpha'),isFalse);
     }finally{store.dispose();}
   });
 
@@ -686,7 +733,7 @@ void main(){
       description:'Night shift',members:['sadia']);
     final id=store.saveGroup(name:'Night Site',description:'Team based group');
     store.saveGroupTeams(id,[
-      GroupTeamAssignment(teamId:'night-super',role:'supervisor',assignedOn:'2026-11-14'),
+      GroupTeamAssignment(teamId:'night-super',role:'member',memberRoles:const {'fahim':'supervisor'},assignedOn:'2026-11-14'),
       GroupTeamAssignment(teamId:'night-eng',role:'engineer',assignedOn:'2026-11-14')
     ]);
     expect(store.group(id).teamAssignments.length,2);
@@ -700,7 +747,7 @@ void main(){
       description:'Updated team',members:['sadia','imran']);
     expect(store.group(id).roleOf('imran'),'engineer');
     store.saveGroupTeams(id,[
-      GroupTeamAssignment(teamId:'night-super',role:'supervisor',assignedOn:'2026-11-14'),
+      GroupTeamAssignment(teamId:'night-super',role:'member',memberRoles:const {'fahim':'supervisor'},assignedOn:'2026-11-14'),
     ]);
     expect(store.group(id).members.map((m)=>m.personId),['fahim']);
     expect(store.group(id).teamAssignments.single.teamId,'night-super');
@@ -909,13 +956,15 @@ void main(){
     expect(store.canPublishWorkNotice,isTrue);
     store.createWorkNotice(company:'Demo Engineering Ltd',location:'Site South',
       date:DateTime(2026,12,1),reportingTime:'07:30',
-      memberIds:['fahim','tanvir'],instructions:'Report to gate 3');
+      teamId:'team-1',memberIds:['rafi'],instructions:'Report to gate 3');
+    expect(()=>store.createWorkNotice(company:'Bad',location:'Site',date:DateTime.now(),
+      reportingTime:'08:00',teamId:'team-1',memberIds:['fahim']),throwsStateError);
     store.demoAs('fahim');
     expect(store.canPublishWorkNotice,isTrue); // Supervisor of Warehouse group.
-    expect(store.visibleWorkNotices.any((n)=>n.company=='Demo Engineering Ltd'),isTrue);
+    expect(store.visibleWorkNotices.any((n)=>n.company=='Demo Engineering Ltd'),isFalse);
     store.demoAs('rafi');
     expect(store.canPublishWorkNotice,isFalse);
-    expect(store.visibleWorkNotices.any((n)=>n.company=='Demo Engineering Ltd'),isFalse);
+    expect(store.visibleWorkNotices.any((n)=>n.company=='Demo Engineering Ltd'),isTrue);
     expect(()=>store.createWorkNotice(company:'Restricted',location:'Site',
       date:DateTime(2026,12,1),reportingTime:'08:00',memberIds:['fahim']),
       throwsStateError);
