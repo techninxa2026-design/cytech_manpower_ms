@@ -491,6 +491,9 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   Future<void> saveGroupTeamsRemote(String groupId,
       List<GroupTeamAssignment> selected) async {
     if(!isAdmin)throw StateError('Admin access required');
+    if(selected.any((link)=>canonicalTeamRole(link.role)=='supervisor')){
+      throw StateError('Select one Team Leader in Users & roles.');
+    }
     await _submit(()=>api.request('PUT','/groups/$groupId/teams',body:{
       'teams':selected.map((e)=>e.toJson(includeRoles:false)).toList()
     }));
@@ -745,9 +748,19 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     required String groupId,required String role,
   }) async {
     if(!isAdmin)throw StateError('Administrator access required.');
-    await _submit(() => api.request('POST','/users/$userId/assign',body:{
-      'teamId':teamId,'groupId':groupId,'role':canonicalTeamRole(role)
-    }));
+    final approved=canonicalTeamRole(role);
+    if(approved=='supervisor'){
+      final issue=leadershipConflict(userId,teamId,groupId:groupId);
+      if(issue!=null)throw StateError(issue);
+    }
+    try {
+      await _submit(() => api.request('POST','/users/$userId/assign',body:{
+        'teamId':teamId,'groupId':groupId,'role':approved
+      }));
+    } on ManpowerApiException catch(error) {
+      if(error.status==409)await _quietRefresh();
+      rethrow;
+    }
   }
 
   Future<void> createWorkEventRemote({

@@ -30,12 +30,13 @@ class _UsersCenterState extends State<UsersCenter> {
     }catch(e){if(mounted)toast(context,'Save failed: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget roleDropdown(String role,ValueChanged<String?> change)=>
+  Widget roleDropdown(String role,ValueChanged<String?> change,{bool allowLeader=true})=>
     DropdownButtonFormField<String>(
       isExpanded:true,initialValue:roles.containsKey(role)?role:'member',
       decoration:const InputDecoration(labelText:'Workforce role'),
       items:roles.entries.map((entry)=>DropdownMenuItem(
-        value:entry.key,child:Text(entry.value,overflow:TextOverflow.ellipsis))).toList(),
+        value:entry.key,enabled:allowLeader||entry.key!='supervisor',
+        child:Text(entry.value,overflow:TextOverflow.ellipsis))).toList(),
       onChanged:change);
   Future<void> edit(Person person) async {
     final name=TextEditingController(text:person.name);
@@ -109,12 +110,18 @@ class _UsersCenterState extends State<UsersCenter> {
       final ids=selected.teamAssignments.map((l)=>l.teamId).toSet();
       return store.teams.where((t)=>ids.contains(t.id)).toList();
     }
+    String? blocked;
+    String? saveError;
+    var savingRole=false;
     void pickTeam(String? id){
       team=id;
       final selected=group;
       final current=selected==null?'':store.roomRole(selected,
         selected.teamAssignments.isEmpty?null:id,person.id);
+      saveError=null;
+      blocked=id==null?null:store.leadershipConflict(person.id,id,groupId:selected?.id);
       role=roles.containsKey(current)?current:preferred;
+      if(blocked!=null&&role=='supervisor')role='member';
     }
     await showModalBottomSheet<void>(context:context,useSafeArea:true,
       isScrollControlled:true,showDragHandle:true,backgroundColor:cyCanvas,
@@ -133,7 +140,7 @@ class _UsersCenterState extends State<UsersCenter> {
               initialValue:group?.id,decoration:const InputDecoration(labelText:'Group'),
               items:store.groups.map((g)=>DropdownMenuItem(value:g.id,
                 child:Text(g.name,overflow:TextOverflow.ellipsis))).toList(),
-              onChanged:(v){if(v!=null)update((){
+              onChanged:savingRole?null:(v){if(v!=null)update((){
                 group=store.group(v);
                 final teams=choices(group);
                 pickTeam(teams.length==1?teams.single.id:null);
@@ -144,19 +151,34 @@ class _UsersCenterState extends State<UsersCenter> {
               initialValue:team,decoration:const InputDecoration(labelText:'Team'),
               items:choices(group).map((t)=>DropdownMenuItem(value:t.id,
                 child:Text(t.name,overflow:TextOverflow.ellipsis))).toList(),
-              onChanged:group==null?null:(v)=>update(()=>pickTeam(v))),
+              onChanged:group==null||savingRole?null:(v)=>update(()=>pickTeam(v))),
             const SizedBox(height:11),
             if(team!=null)KeyedSubtree(
-              key:ValueKey([group?.id,team].join('/')),
-              child:roleDropdown(role,(v){if(v!=null)update(()=>role=v);})),
+              key:ValueKey([group?.id,team,blocked].join('/')),
+              child:roleDropdown(role,(v){if(v!=null)update((){
+                role=v;saveError=null;
+              });},allowLeader:blocked==null)),
             const SizedBox(height:14),
-            const InfoBanner('A Team Leader can publish attendance and notices for this team. '
-              'Choose Member to remove leadership and keep team access.',color:cyNavy),
+            InfoBanner(saveError??blocked??'Each person can lead one team across all groups. '
+              'To transfer leadership, change the current leader to Member first.',
+              color:blocked==null&&saveError==null?cyNavy:const Color(0xFF963E13)),
             const SizedBox(height:14),
-            FilledButton(onPressed:busy||production==null||team==null||group==null?null:()=>
-              save(()=>production!.assignUserRemote(
-                userId:person.id,teamId:team!,groupId:group!.id,role:role)),
-              child:Text(busy?'SAVING…':'APPROVE & ASSIGN')),
+            FilledButton(onPressed:savingRole||production==null||team==null||group==null?null:()async{
+              update((){savingRole=true;saveError=null;});
+              try{
+                await production!.assignUserRemote(
+                  userId:person.id,teamId:team!,groupId:group!.id,role:role);
+                if(sheet.mounted)Navigator.of(sheet).pop();
+                if(mounted)toast(context,'Team role saved.');
+              }catch(error){
+                if(sheet.mounted)update((){
+                  savingRole=false;
+                  blocked=store.leadershipConflict(person.id,team!,groupId:group!.id);
+                  saveError=error.toString();
+                  if(blocked!=null&&role=='supervisor')role='member';
+                });
+              }
+            },child:Text(savingRole?'SAVING…':'SAVE TEAM ROLE')),
           ]))),
     );
   }
