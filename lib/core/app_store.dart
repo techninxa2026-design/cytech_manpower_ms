@@ -26,20 +26,20 @@ class Person {
 }
 class CrewTeam {
   CrewTeam({required this.id, required this.name, required this.description,
-    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId});
+    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId,this.leaderId});
   final String id, name, description;
   final List<String> memberIds;
   final List<String> permanentMemberIds;
-  final String? permanentEngineerId;
+  final String? permanentEngineerId,leaderId;
   factory CrewTeam.fromJson(Map<String, dynamic> m) => CrewTeam(
     id:m['id'] as String, name:m['name'] as String,
     description:(m['description'] ?? '') as String,
     memberIds:List<String>.from(m['memberIds'] as List? ?? []),
     permanentMemberIds:List<String>.from(m['permanentMemberIds'] as List? ?? []),
-    permanentEngineerId:m['permanentEngineerId']?.toString());
+    leaderId:m['leaderId']?.toString(),permanentEngineerId:m['permanentEngineerId']?.toString());
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
     'memberIds':memberIds,'permanentMemberIds':permanentMemberIds,
-    'permanentEngineerId':permanentEngineerId};
+    if(leaderId!=null)'leaderId':leaderId,'permanentEngineerId':permanentEngineerId};
 }
 class GroupMember {
   GroupMember({required this.personId, required this.role, required this.assignedOn});
@@ -71,13 +71,14 @@ class GroupTeamAssignment {
     if(includeRoles&&memberRoles!=null)'memberRoles':memberRoles
   };
 
-  String roleFor(Person person,{bool multipleTeams=false}) {
+  String roleFor(Person person) {
     if(!person.isActive||person.isDeleted||person.isAdmin)return '';
-    final requested=canonicalTeamRole(person.requestedRole);
+    // Only an approved room role can grant leadership. A registration role or
+    // the old "all supervisors" team policy is never a leader appointment.
     final approved=memberRoles;
     final value=approved!=null?canonicalTeamRole(approved[person.id]??''):
-      role=='auto'?(multipleTeams&&requested=='supervisor'?'member':requested):
-      role=='supervisor'&&requested!='supervisor'?'member':role;
+      role=='engineer'||role=='auto'&&canonicalTeamRole(person.requestedRole)=='engineer'
+        ?'engineer':'member';
     return const {'member','supervisor','engineer'}.contains(value)?value:'';
   }
 }
@@ -397,18 +398,48 @@ class AppStore extends ChangeNotifier {
 
   List<CrewTeam> get schedulingTeams {
     if(isAdmin)return teams;
-    final legacy=groups.any((g)=>g.teamAssignments.isEmpty&&
-      const {'supervisor','engineer'}.contains(g.roleOf(currentUserId)));
+    final legacy=groups.any((g)=>g.teamAssignments.isEmpty&&g.roleOf(currentUserId)=='engineer');
     return visibleTeams.where((team){
       final linked=groups.where((g)=>g.teamAssignments.any((l)=>l.teamId==team.id));
       return linked.isEmpty?legacy:linked.any((g)=>
         const {'supervisor','engineer'}.contains(roomRole(g,team.id,currentUserId)));
     }).toList();
   }
-  bool _multipleTeams(List<GroupTeamAssignment> links,String id) {
-    final assigned=links.map((l)=>l.teamId).toSet();
-    return teams.where((t)=>assigned.contains(t.id)&&t.memberIds.contains(id)).take(2).length>1;
+  // The same physical team may appear in more than one group. Count the
+  // team/person pair only once, but never infer access to an extra room.
+  Iterable<(String,String)> _leaderPairs({String? excludingGroup}) sync* {
+    for(final t in teams){
+      if(t.leaderId!=null)yield (t.id,t.leaderId!);
+    }
+    for(final g in groups.where((g)=>g.id!=excludingGroup)){
+      for(final link in g.teamAssignments){
+        final roster=teams.where((t)=>t.id==link.teamId).firstOrNull;
+        if(roster==null)continue;
+        for(final role in (link.memberRoles??const <String,String>{}).entries){
+          if(canonicalTeamRole(role.value)=='supervisor'&&roster.memberIds.contains(role.key)){
+            yield (link.teamId,role.key);
+          }
+        }
+      }
+    }
   }
+  String? leaderOf(String teamId)=>_leaderPairs().where((pair)=>pair.$1==teamId).firstOrNull?.$2;
+
+  String? leadershipConflict(String userId,String teamId,{String? groupId}){
+    if(groupId!=null&&!groups.any((g)=>g.id==groupId&&g.teamAssignments.any((l)=>l.teamId==teamId))){
+      return 'Link the team to this group in Groups before assigning a Team Leader.';
+    }
+    for(final (crew,leader) in _leaderPairs()){
+      if(crew==teamId&&leader!=userId){
+        return person(leader).name+' already leads this team. Change their role to Member first.';
+      }
+      if(leader==userId&&crew!=teamId){
+        return 'This person already leads '+team(crew).name+'. Change that role to Member first.';
+      }
+    }
+    return null;
+  }
+
   List<GroupTeamAssignment> roomLinks(WorkGroup g)=>isAdmin?g.teamAssignments:
     g.teamAssignments.where((link)=>roomRole(g,link.teamId,currentUserId).isNotEmpty).toList();
   List<String> roomMemberIds(WorkGroup g,String? teamId){
@@ -428,8 +459,9 @@ class AppStore extends ChangeNotifier {
     if(isAdmin&&userId==currentUserId)return 'admin';
     if(!teams.any((t)=>t.id==teamId&&t.memberIds.contains(userId)))return '';
     final profile=people.where((p)=>p.id==userId).firstOrNull;
-    return profile==null?'':link.roleFor(profile,multipleTeams:
-      link.memberRoles==null&&link.role=='auto'&&_multipleTeams(g.teamAssignments,userId));
+    final role=profile==null?'':link.roleFor(profile);
+    if(role=='supervisor'&&leadershipConflict(userId,link.teamId)!=null)return 'member';
+    return role;
   }
   List<String> attendanceWorkerIds(WorkGroup g,String? teamId){
     final ids=roomMemberIds(g,teamId).toSet();
@@ -672,7 +704,13 @@ class AppStore extends ChangeNotifier {
     final index=teams.indexWhere((t)=>t.id==id);
     if(index<0){teams.insert(0,item);}else{teams[index]=item;}
     for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==item.id)).toList()){
-      saveGroupTeams(g.id,g.teamAssignments);
+      // Removing a member also discards any room grants. Rejoining does
+      // not restore a former leader's permission.
+      saveGroupTeams(g.id,g.teamAssignments.map((link){
+        if(link.teamId!=item.id||link.memberRoles==null)return link;
+        return GroupTeamAssignment(teamId:link.teamId,role:link.role,assignedOn:link.assignedOn,
+          memberRoles:{for(final id in selected)id:link.memberRoles![id]??'member'});
+      }).toList());
     }
     changed();
   }
@@ -714,8 +752,9 @@ class AppStore extends ChangeNotifier {
     final distinct=links.map((x)=>x.teamId).toSet();
     if(distinct.length!=links.length||links.any((x)=>
        !teams.any((t)=>t.id==x.teamId)||!
-       ['auto','member','supervisor','engineer'].contains(x.role)))
+       ['auto','member','engineer'].contains(x.role)))
       throw StateError('Select valid existing teams without duplicates');
+    final assigned=_leaderPairs(excludingGroup:groupId).toSet();
     final desired=<String,GroupMember>{};
     int priority(String role)=>role=='engineer'?3:role=='supervisor'?2:1;
     for(final link in links){
@@ -724,8 +763,13 @@ class AppStore extends ChangeNotifier {
         final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
         if(match.isEmpty)continue;
         final candidate=match.first;
-        final role=link.roleFor(candidate,multipleTeams:
-          link.memberRoles==null&&link.role=='auto'&&_multipleTeams(links,id));
+        final role=link.roleFor(candidate);
+        if(role=='supervisor'){
+          if(assigned.any((pair)=>(pair.$1==team.id&&pair.$2!=id)||(pair.$2==id&&pair.$1!=team.id))){
+            throw StateError('Each team can have one leader and each person can lead one team.');
+          }
+          assigned.add((team.id,id));
+        }
         if(role.isEmpty)continue;
         final old=desired[id];
         if(old==null||priority(role)>priority(old.role))

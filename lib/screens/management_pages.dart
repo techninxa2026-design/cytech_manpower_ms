@@ -13,6 +13,7 @@ class TeamDetail extends StatelessWidget{
     final matching=store.visibleTeams.where((t)=>t.id==teamId);
     if(matching.isEmpty)return const Scaffold(body:Center(child:Text('Team no longer exists')));
     final team=matching.first;
+    final leader=store.leaderOf(team.id);
     return Scaffold(body:SafeArea(child:Column(children:[
       AppPageHeader(title:team.name,subtitle:'TEAM OVERVIEW',actions:[
         if(store.isAdmin)IconButton(
@@ -25,6 +26,9 @@ class TeamDetail extends StatelessWidget{
           const StatusPill('ACTIVE TEAM'),
           const SizedBox(height:15),
           Text(team.name,style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w900)),
+          const SizedBox(height:6),
+          Text(leader==null?'Team Leader · Unassigned':'Team Leader · '+store.person(leader).name,
+            style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.w700)),
           const SizedBox(height:6),
           Text(team.description.isEmpty?'Manpower workforce team':team.description,
             style:const TextStyle(color:Color(0xFFBBD0DD),fontSize:12,height:1.6)),
@@ -398,7 +402,7 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
     super.initState();
     final original=widget.store.group(widget.groupId).teamAssignments;
     selected=original.map((t)=>t.teamId).toSet();
-    roles={for(final t in original)t.teamId:t.role};
+    roles={for(final t in original)t.teamId:t.role=='supervisor'?'member':t.role};
     dates={for(final t in original)t.teamId:t.assignedOn};
     search=TextEditingController();
   }
@@ -547,12 +551,11 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
                   initialValue:roles[team.id]??'auto',
                   isExpanded:true,
                   decoration:const InputDecoration(
-                    helperText:'For supervisors in several teams, assign each Team Leader role in Users & roles.'),
+                    helperText:'Choose one Team Leader in Users & roles.',helperMaxLines:2),
                   items:const [
-                    DropdownMenuItem(value:'auto',child:Text('Registered role for each worker')),
+                    DropdownMenuItem(value:'auto',child:Text('Registered engineers and members',overflow:TextOverflow.ellipsis)),
                     DropdownMenuItem(value:'member',child:Text('All Members')),
                     DropdownMenuItem(value:'engineer',child:Text('All Engineers')),
-                    DropdownMenuItem(value:'supervisor',child:Text('Registered supervisors lead',overflow:TextOverflow.ellipsis)),
                   ],
                   onChanged:(v)=>setState(()=>roles[team.id]=v??'auto'),
                 ),

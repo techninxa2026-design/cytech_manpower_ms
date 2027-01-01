@@ -436,11 +436,73 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('one leader per physical team and one team per leader across all groups',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final first=store.saveGroup(name:'First',description:'');
+      final second=store.saveGroup(name:'Second',description:'');
+      store.saveTeam(id:'red',name:'Red',description:'',members:['ayesha','rafi']);
+      store.saveTeam(id:'blue',name:'Blue',description:'',members:['ayesha','rafi']);
+      GroupTeamAssignment grant(String team,String? leader)=>GroupTeamAssignment(
+        teamId:team,role:'auto',assignedOn:'2027-01-01',memberRoles:{
+          'ayesha':leader=='ayesha'?'supervisor':'member',
+          'rafi':leader=='rafi'?'team_leader':'member',
+        });
+      store.saveGroupTeams(first,[grant('red','ayesha'),grant('blue',null)]);
+      expect(store.leaderOf('red'),'ayesha');
+      expect(store.leadershipConflict('ayesha','red',groupId:first),isNull);
+      expect(store.leadershipConflict('ayesha','blue',groupId:first),contains('Red'));
+      expect(store.leadershipConflict('rafi','red',groupId:first),contains('Ayesha'));
+      expect(()=>store.saveGroupTeams(first,[grant('red','ayesha'),grant('blue','ayesha')]),throwsStateError);
+      expect(()=>store.saveGroupTeams(second,[grant('blue','ayesha')]),throwsStateError);
+      expect(()=>store.saveGroupTeams(second,[grant('red','rafi')]),throwsStateError);
+      expect(()=>store.saveGroupTeams(second,[GroupTeamAssignment(teamId:'blue',role:'auto',
+        assignedOn:'2027-01-01',memberRoles:const {'ayesha':'supervisor','rafi':'supervisor'})]),throwsStateError);
+      expect(store.group(second).teamAssignments,isEmpty);
+      expect(store.leaderOf('red'),'ayesha');
+      store.saveGroupTeams(first,[grant('red',null),grant('blue',null)]);
+      store.saveGroupTeams(second,[grant('blue','ayesha')]);
+      store.demoAs('ayesha');
+      expect(store.canPublishTeam(store.group(first),'red'),isFalse);
+      expect(store.canPublishTeam(store.group(first),'blue'),isFalse);
+      expect(store.canPublishTeam(store.group(second),'blue'),isTrue);
+      store.demoAs('admin');
+      store.saveTeam(id:'blue',name:'Blue',description:'',members:['rafi']);
+      store.saveTeam(id:'blue',name:'Blue',description:'',members:['ayesha','rafi']);
+      expect(store.leaderOf('blue'),isNull);
+      expect(store.roomRole(store.group(second),'blue','ayesha'),'member');
+    }finally{store.dispose();}
+  });
+
+  test('a supervisor profile cannot appoint itself and Android blocks a conflicting write',()async{
+    final api=_RecordingManpowerApi()..token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      final lead=Person(id:'lead',name:'Selected Leader',username:'lead',requestedRole:'supervisor');
+      store.people.add(lead);
+      final link=GroupTeamAssignment(teamId:'blue',role:'auto',assignedOn:'2027-01-01');
+      expect(link.roleFor(lead),'member');
+      expect(GroupTeamAssignment(teamId:'blue',role:'supervisor',assignedOn:'2027-01-01')
+          .roleFor(lead),'member');
+      store.teams.add(CrewTeam.fromJson({'id':'red','name':'Red','memberIds':['lead'],'leaderId':'lead'}));
+      store.teams.add(CrewTeam(id:'blue',name:'Blue',description:'',memberIds:['lead']));
+      store.groups.add(WorkGroup(id:'site',name:'Site',description:'',members:[],teamAssignments:[link]));
+      expect(CrewTeam.fromJson(store.team('red').toJson()).leaderId,'lead');
+      await expectLater(store.assignUserRemote(userId:'lead',teamId:'blue',groupId:'site',role:'Team Leader'),
+        throwsStateError);
+      expect(api.lastRoleApproval,isNull);
+    }finally{store.dispose();}
+  });
+
   test('Android sends a scoped supervisor approval with the selected person, team and group',()async{
     final api=_RecordingManpowerApi()..token='session-test';
     final store=ProductionAppStore(api:api);
     try{
       await store.refresh();
+      store.teams.add(CrewTeam(id:'alpha',name:'Alpha',description:'',memberIds:['lead']));
+      store.groups.add(WorkGroup(id:'site',name:'Site',description:'',members:[],
+        teamAssignments:[GroupTeamAssignment(teamId:'alpha',role:'auto',assignedOn:'2027-01-01')]));
       await store.assignUserRemote(userId:'lead',teamId:'alpha',groupId:'site',role:'Team Leader');
       expect(api.lastRoleApproval,{'teamId':'alpha','groupId':'site','role':'supervisor'});
     }finally{store.dispose();}
@@ -453,7 +515,8 @@ void main(){
       store.saveTeam(id:'team-b',name:'Beta Team',description:'',members:['sadia','rafi']);
       final gid=store.saveGroup(name:'Isolated Site',description:'Separate crews');
       store.saveGroupTeams(gid,[
-        GroupTeamAssignment(teamId:'team-a',role:'supervisor',assignedOn:'2026-12-14'),
+        GroupTeamAssignment(teamId:'team-a',role:'member',assignedOn:'2026-12-14',
+          memberRoles:const {'ayesha':'supervisor','fahim':'member'}),
         GroupTeamAssignment(teamId:'team-b',role:'engineer',assignedOn:'2026-12-14')
       ]);
       store.postMessage(gid,'Alpha only',teamId:'team-a');
@@ -967,7 +1030,11 @@ void main(){
 
   test('public work notices are supervisor-created and member-filtered',()async{
     final store=AppStore();await store.initialize();
-    store.enter(username:'ayesha');
+    store.enter(username:'admin');
+    store.saveGroupTeams('group-1',[GroupTeamAssignment(teamId:'team-1',role:'auto',
+        assignedOn:'2026-11-14',memberRoles:const {'ayesha':'supervisor','fahim':'engineer',
+          'nabila':'engineer','rafi':'member'})]);
+    store.demoAs('ayesha');
     expect(store.canPublishWorkNotice,isTrue);
     store.createWorkNotice(company:'Demo Engineering Ltd',location:'Site South',
       date:DateTime(2026,12,1),reportingTime:'07:30',

@@ -231,7 +231,7 @@ class _EntryFlowState extends State<EntryFlow>{
                 ),
                 const SizedBox(height:7),
                 Text(switch(requestedRole){
-                  'supervisor'=>'Team Leaders publish attendance and notices for their assigned teams.',
+                  'supervisor'=>'An admin must select you as Team Leader for one team before you can publish attendance.',
                   'engineer'=>'Engineers report issues and review attendance in assigned groups.',
                   _=>'Members receive assigned work notices and group conversations.'
                 },style:const TextStyle(color:cyMuted,fontSize:11,height:1.45)),
