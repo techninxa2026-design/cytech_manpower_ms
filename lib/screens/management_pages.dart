@@ -6,6 +6,30 @@ import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 
+class TeamResponsibilities extends StatelessWidget {
+  const TeamResponsibilities({super.key,required this.store,required this.team,this.dark=false});
+  final AppStore store;
+  final CrewTeam team;
+  final bool dark;
+
+  @override Widget build(BuildContext context){
+    Widget line(String label,String? id,IconData icon){
+      final title=id==null?'Unassigned':store.person(id).name;
+      return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(icon,size:17,color:dark?const Color(0xFFABE5D9):const Color(0xFF116B63)),
+        const SizedBox(width:8),
+        Expanded(child:Text('$label · $title',style:TextStyle(
+          color:dark?Colors.white:cyNavy,fontSize:13,height:1.4,fontWeight:FontWeight.w700))),
+      ]);
+    }
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      line('Team Leader',store.leaderOf(team.id),Icons.badge_outlined),
+      const SizedBox(height:8),
+      line('Responsible Engineer',store.engineerOf(team),Icons.engineering_outlined),
+    ]);
+  }
+}
+
 class TeamDetail extends StatelessWidget{
   const TeamDetail({super.key,required this.store,required this.teamId});
   final AppStore store;final String teamId;
@@ -13,8 +37,6 @@ class TeamDetail extends StatelessWidget{
     final matching=store.visibleTeams.where((t)=>t.id==teamId);
     if(matching.isEmpty)return const Scaffold(body:Center(child:Text('Team no longer exists')));
     final team=matching.first;
-    final leader=store.leaderOf(team.id);
-    final engineer=store.engineerOf(team);
     return Scaffold(body:SafeArea(child:Column(children:[
       AppPageHeader(title:team.name,subtitle:'TEAM OVERVIEW',actions:[
         if(store.isAdmin)IconButton(
@@ -28,12 +50,8 @@ class TeamDetail extends StatelessWidget{
           const SizedBox(height:15),
           Text(team.name,style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w900)),
           const SizedBox(height:6),
-          Text(leader==null?'Team Leader · Unassigned':'Team Leader · '+store.person(leader).name,
-            style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.w700)),
-          const SizedBox(height:6),
-          Text(engineer==null?'Responsible Engineer · Unassigned':'Responsible Engineer · '+store.person(engineer).name,
-            style:const TextStyle(color:Color(0xFFABE5D9),fontSize:13,fontWeight:FontWeight.w700)),
-          const SizedBox(height:6),
+          TeamResponsibilities(store:store,team:team,dark:true),
+          const SizedBox(height:8),
           Text(team.description.isEmpty?'Manpower workforce team':team.description,
             style:const TextStyle(color:Color(0xFFBBD0DD),fontSize:12,height:1.6)),
           const SizedBox(height:15),

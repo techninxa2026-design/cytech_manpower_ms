@@ -623,6 +623,20 @@ void main(){
     }finally{store.dispose();}
   });
 
+  testWidgets('team cards use only the assigned engineer and the selected leader',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final team=CrewTeam(id:'site',name:'Site Crew',description:'',
+        memberIds:['fahim','rafi'],leaderId:'rafi',responsibleEngineerId:'fahim');
+      store.teams.add(team);
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:TeamResponsibilities(
+        store:store,team:team))));
+      expect(find.text('Team Leader · Rafi Hasan'),findsOneWidget);
+      expect(find.text('Responsible Engineer · Fahim Ahmed'),findsOneWidget);
+      expect(find.textContaining('Sadia Noor'),findsNothing);
+    }finally{store.dispose();}
+  });
+
   testWidgets('permanent toggle is disabled until a worker joins the team',(tester)async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
