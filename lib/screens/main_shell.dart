@@ -495,8 +495,11 @@ class _MainShellState extends State<MainShell>{
               const Icon(Icons.chevron_right_rounded,color:cyMuted),
             ]),
             const Divider(height:24),
-            Row(children:[
-              AvatarStack(ids:team.memberIds,store:store),const Spacer(),
+            TeamResponsibilities(store:store,team:team),
+            const SizedBox(height:14),
+            Wrap(spacing:12,runSpacing:8,alignment:WrapAlignment.spaceBetween,
+              crossAxisAlignment:WrapCrossAlignment.center,children:[
+              AvatarStack(ids:team.memberIds,store:store),
               StatusPill(team.memberIds.length.toString()+' MEMBERS'),
             ])
           ]))),

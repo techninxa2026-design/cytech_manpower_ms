@@ -30,12 +30,12 @@ class _UsersCenterState extends State<UsersCenter> {
     }catch(e){if(mounted)toast(context,'Save failed: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
-  Widget roleDropdown(String role,ValueChanged<String?> change,{bool allowLeader=true})=>
+  Widget roleDropdown(String role,ValueChanged<String?> change,{bool allowLeader=true,bool allowEngineer=true})=>
     DropdownButtonFormField<String>(
       isExpanded:true,initialValue:roles.containsKey(role)?role:'member',
       decoration:const InputDecoration(labelText:'Workforce role'),
       items:roles.entries.map((entry)=>DropdownMenuItem(
-        value:entry.key,enabled:allowLeader||entry.key!='supervisor',
+        value:entry.key,enabled:(allowLeader||entry.key!='supervisor')&&(allowEngineer||entry.key!='engineer'),
         child:Text(entry.value,overflow:TextOverflow.ellipsis))).toList(),
       onChanged:change);
   Future<void> edit(Person person) async {
@@ -111,6 +111,7 @@ class _UsersCenterState extends State<UsersCenter> {
       return store.teams.where((t)=>ids.contains(t.id)).toList();
     }
     String? blocked;
+    bool engineerTaken=false;
     String? saveError;
     var savingRole=false;
     void pickTeam(String? id){
@@ -120,7 +121,10 @@ class _UsersCenterState extends State<UsersCenter> {
         selected.teamAssignments.isEmpty?null:id,person.id);
       saveError=null;
       blocked=id==null?null:store.leadershipConflict(person.id,id,groupId:selected?.id);
+      final assigned=store.teams.where((t)=>t.id==id).firstOrNull?.responsibleEngineerId;
+      engineerTaken=assigned!=null&&assigned!=person.id;
       role=roles.containsKey(current)?current:preferred;
+      if(engineerTaken&&role=='engineer')role='member';
       if(blocked!=null&&role=='supervisor')role='member';
     }
     await showModalBottomSheet<void>(context:context,useSafeArea:true,
@@ -154,11 +158,13 @@ class _UsersCenterState extends State<UsersCenter> {
               onChanged:group==null||savingRole?null:(v)=>update(()=>pickTeam(v))),
             const SizedBox(height:11),
             if(team!=null)KeyedSubtree(
-              key:ValueKey([group?.id,team,blocked].join('/')),
+              key:ValueKey([group?.id,team,blocked,engineerTaken,role].join('/')),
               child:roleDropdown(role,(v){if(v!=null)update((){
                 role=v;saveError=null;
-              });},allowLeader:blocked==null)),
+              });},allowLeader:blocked==null,allowEngineer:!engineerTaken)),
             const SizedBox(height:14),
+            if(engineerTaken)const InfoBanner(
+              'This team already has an engineer. You can change the engineer in Teams.',color:cyNavy),
             InfoBanner(saveError??blocked??'Each person can lead one team across all groups. '
               'To transfer leadership, change the current leader to Member first.',
               color:blocked==null&&saveError==null?cyNavy:const Color(0xFF963E13)),
@@ -173,9 +179,8 @@ class _UsersCenterState extends State<UsersCenter> {
               }catch(error){
                 if(sheet.mounted)update((){
                   savingRole=false;
-                  blocked=store.leadershipConflict(person.id,team!,groupId:group!.id);
+                  pickTeam(team);
                   saveError=error.toString();
-                  if(blocked!=null&&role=='supervisor')role='member';
                 });
               }
             },child:Text(savingRole?'SAVING…':'SAVE TEAM ROLE')),
@@ -291,10 +296,20 @@ class _UsersCenterState extends State<UsersCenter> {
   }
   @override Widget build(BuildContext context) {
     if(!store.isAdmin)return const Center(child:Text('Admin access required.'));
-    final users=store.people.where((p)=>(p.name+' '+p.username+' '+p.requestedRole+
-      (p.isDeleted?' removed legacy account':'')).toLowerCase()
-        .contains(search.toLowerCase())).toList()
-      ..sort((a,b)=>a.name.compareTo(b.name));
+    final term=search.trim().toLowerCase();
+    final sections=<String,List<Person>>{'Engineers':[],'Workers':[],'Administrators':[]};
+    for(final person in store.people){
+      final category=person.isAdmin?'Administrators':store.isEngineerProfile(person)?'Engineers':'Workers';
+      final tags=[person.name,person.username,category,roles[person.requestedRole]??person.requestedRole,
+        if(person.isDeleted)'removed legacy account',
+        for(final team in store.teams)if(team.memberIds.contains(person.id))team.name,
+        for(final g in store.groups)if(g.roleOf(person.id).isNotEmpty)
+          [g.name,roles[g.roleOf(person.id)]].join(' ')];
+      if(tags.join(' ').toLowerCase().contains(term))sections[category]!.add(person);
+    }
+    for(final list in sections.values){
+      list.sort((a,b)=>a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
     final assigned=store.groups.expand((g)=>g.members.map((m)=>m.personId)).toSet();
     return ListView(padding:const EdgeInsets.fromLTRB(16,6,16,120),children:[
       Container(padding:const EdgeInsets.all(21),
@@ -302,10 +317,10 @@ class _UsersCenterState extends State<UsersCenter> {
           colors:[cyNavy,Color(0xFF1B4A64)]),
           borderRadius:BorderRadius.circular(21)),child:Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('ADMIN / USERS & ROLES',style:TextStyle(color:cyOrange,
+          const Text('WORKFORCE DIRECTORY',style:TextStyle(color:cyOrange,
             fontSize:10,fontWeight:FontWeight.w900,letterSpacing:1.2)),
           const SizedBox(height:9),
-          const Text('One workforce.\nReal permissions.',style:TextStyle(
+          const Text('Users & roles',style:TextStyle(
             color:Colors.white,fontSize:27,fontWeight:FontWeight.w900)),
           const SizedBox(height:12),
           const Text('Manage accounts registered on web or Android. Group '
@@ -331,10 +346,20 @@ class _UsersCenterState extends State<UsersCenter> {
       const SizedBox(height:14),
       TextField(onChanged:(v)=>setState(()=>search=v),
         decoration:const InputDecoration(prefixIcon:Icon(Icons.search),
-          hintText:'Find users by name, username or role')),
+          hintText:'Name, username, team or role')),
       const SizedBox(height:14),
-      if(users.isEmpty)const CyCard(child:Text('No users found.')),
-      for(final person in users)Padding(padding:const EdgeInsets.only(bottom:11),
+      if(sections.values.every((list)=>list.isEmpty))const CyCard(child:Text('No users found.')),
+      for(final section in sections.entries.where((e)=>e.value.isNotEmpty))...[
+        Padding(padding:const EdgeInsets.only(top:12,bottom:12),child:Row(children:[
+          Semantics(header:true,child:Text(section.key,key:ValueKey(section.key),
+            style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800,color:cyNavy))),
+          const SizedBox(width:10),
+          StatusPill(section.value.length.toString(),
+            tint:section.key=='Engineers'?const Color(0xFF095F58):cyNavy,
+            background:section.key=='Engineers'?const Color(0xFFDCF3ED):const Color(0xFFE1EAF3)),
+          const SizedBox(width:10),const Expanded(child:Divider()),
+        ])),
+      for(final person in section.value)Padding(key:ValueKey('account_'+person.id),padding:const EdgeInsets.only(bottom:11),
         child:CyCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
           children:[
           Row(children:[
@@ -354,7 +379,7 @@ class _UsersCenterState extends State<UsersCenter> {
           const SizedBox(height:10),
           Wrap(spacing:6,runSpacing:6,children:[
             StatusPill(person.isAdmin?'MANPOWER ADMIN':
-              'REQUESTED '+person.requestedRole.toUpperCase()),
+              'REQUESTED · '+(roles[person.requestedRole]??person.requestedRole).toUpperCase()),
             if(!person.isAdmin&&!assigned.contains(person.id))
               const StatusPill('AWAITING ASSIGNMENT',
                 tint:Color(0xFF8C5B18),background:Color(0xFFFFF0D6))
@@ -402,6 +427,7 @@ class _UsersCenterState extends State<UsersCenter> {
               style:TextButton.styleFrom(foregroundColor:const Color(0xFFB82926)),
               label:const Text('Permanently delete'))),
         ]))),
+      ],
     ]);
   }
 }

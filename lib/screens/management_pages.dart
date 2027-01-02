@@ -6,6 +6,30 @@ import '../core/app_store.dart';
 import '../core/production_app_store.dart';
 import '../core/cytech_theme.dart';
 
+class TeamResponsibilities extends StatelessWidget {
+  const TeamResponsibilities({super.key,required this.store,required this.team,this.dark=false});
+  final AppStore store;
+  final CrewTeam team;
+  final bool dark;
+
+  @override Widget build(BuildContext context){
+    Widget line(String label,String? id,IconData icon){
+      final title=id==null?'Unassigned':store.person(id).name;
+      return Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(icon,size:17,color:dark?const Color(0xFFABE5D9):const Color(0xFF116B63)),
+        const SizedBox(width:8),
+        Expanded(child:Text('$label · $title',style:TextStyle(
+          color:dark?Colors.white:cyNavy,fontSize:13,height:1.4,fontWeight:FontWeight.w700))),
+      ]);
+    }
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      line('Team Leader',store.leaderOf(team.id),Icons.badge_outlined),
+      const SizedBox(height:8),
+      line('Responsible Engineer',store.engineerOf(team),Icons.engineering_outlined),
+    ]);
+  }
+}
+
 class TeamDetail extends StatelessWidget{
   const TeamDetail({super.key,required this.store,required this.teamId});
   final AppStore store;final String teamId;
@@ -13,7 +37,6 @@ class TeamDetail extends StatelessWidget{
     final matching=store.visibleTeams.where((t)=>t.id==teamId);
     if(matching.isEmpty)return const Scaffold(body:Center(child:Text('Team no longer exists')));
     final team=matching.first;
-    final leader=store.leaderOf(team.id);
     return Scaffold(body:SafeArea(child:Column(children:[
       AppPageHeader(title:team.name,subtitle:'TEAM OVERVIEW',actions:[
         if(store.isAdmin)IconButton(
@@ -27,9 +50,8 @@ class TeamDetail extends StatelessWidget{
           const SizedBox(height:15),
           Text(team.name,style:const TextStyle(color:Colors.white,fontSize:24,fontWeight:FontWeight.w900)),
           const SizedBox(height:6),
-          Text(leader==null?'Team Leader · Unassigned':'Team Leader · '+store.person(leader).name,
-            style:const TextStyle(color:Colors.white,fontSize:13,fontWeight:FontWeight.w700)),
-          const SizedBox(height:6),
+          TeamResponsibilities(store:store,team:team,dark:true),
+          const SizedBox(height:8),
           Text(team.description.isEmpty?'Manpower workforce team':team.description,
             style:const TextStyle(color:Color(0xFFBBD0DD),fontSize:12,height:1.6)),
           const SizedBox(height:15),
@@ -93,7 +115,6 @@ class TeamEditor extends StatefulWidget{
 class _TeamEditorState extends State<TeamEditor>{
   late final TextEditingController name,description,search;
   late final Set<String> members,permanentMembers;
-  String? responsibleEngineerId;
   bool saving=false;
 
   @override void initState(){
@@ -105,23 +126,29 @@ class _TeamEditorState extends State<TeamEditor>{
     members=(old?.memberIds??[]).toSet();
     permanentMembers=(old?.permanentMemberIds??[]).where((id)=>
         widget.store.isWorker(widget.store.person(id))).toSet();
-    responsibleEngineerId=old?.permanentEngineerId;
   }
 
   @override void dispose(){
     name.dispose();description.dispose();search.dispose();super.dispose();
   }
 
-  bool _engineerCandidate(Person p)=>p.isActive&&!p.isDeleted&&!p.isAdmin&&
-    (p.requestedRole=='engineer'||widget.store.groups.any(
-      (g)=>g.roleOf(p.id)=='engineer'));
+  bool _engineerCandidate(Person p)=>widget.store.isTeamEngineer(p);
+  List<String> get _engineers=>widget.store.people.where((p)=>
+    members.contains(p.id)&&_engineerCandidate(p)).map((p)=>p.id).toList();
+
+  void _selectEngineer(String? id){
+    if(id==null)return;
+    setState((){
+      members.removeAll(_engineers);
+      if(id.isNotEmpty)members.add(id);
+    });
+  }
 
   void _toggleMember(String id,bool selected){
     setState((){
       if(selected){members.add(id);}else{
         members.remove(id);
         permanentMembers.remove(id);
-        if(responsibleEngineerId==id)responsibleEngineerId=null;
       }
     });
   }
@@ -129,11 +156,6 @@ class _TeamEditorState extends State<TeamEditor>{
   void _togglePermanent(String id,bool permanent){
     setState((){
       if(permanent){permanentMembers.add(id);}else{permanentMembers.remove(id);}
-      if(permanent&&responsibleEngineerId==null){
-        final candidates=widget.store.people.where((p)=>
-          members.contains(p.id)&&_engineerCandidate(p)&&!permanentMembers.contains(p.id)).toList();
-        if(candidates.length==1)responsibleEngineerId=candidates.single.id;
-      }
     });
   }
 
@@ -141,10 +163,8 @@ class _TeamEditorState extends State<TeamEditor>{
     if(saving)return;
     if(name.text.trim().isEmpty){toast(context,'Please enter a team name');return;}
     if(members.isEmpty){toast(context,'Select at least one team member');return;}
-    if(permanentMembers.isNotEmpty&&
-      (responsibleEngineerId==null||!members.contains(responsibleEngineerId)||
-        permanentMembers.contains(responsibleEngineerId))){
-      toast(context,'Select the responsible Engineer from the team. The Engineer cannot be their own permanent worker.');
+    if(_engineers.length>1){
+      toast(context,'Choose one engineer to keep, or select No engineer.');
       return;
     }
     setState(()=>saving=true);
@@ -152,13 +172,11 @@ class _TeamEditorState extends State<TeamEditor>{
       if(widget.store is ProductionAppStore){
         await (widget.store as ProductionAppStore).saveTeamRemote(
           id:widget.teamId,name:name.text,description:description.text,
-          members:members.toList(),permanentMembers:permanentMembers.toList(),
-          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+          members:members.toList(),permanentMembers:permanentMembers.toList());
       }else{
         widget.store.saveTeam(id:widget.teamId,name:name.text,
           description:description.text,members:members.toList(),
-          permanentMembers:permanentMembers.toList(),
-          permanentEngineerId:permanentMembers.isEmpty?null:responsibleEngineerId);
+          permanentMembers:permanentMembers.toList());
       }
       if(mounted){toast(context,'Team and permanent workers saved');Navigator.pop(context);}
     }catch(e){if(mounted)toast(context,'Could not save team: $e');}
@@ -171,10 +189,10 @@ class _TeamEditorState extends State<TeamEditor>{
     final people=widget.store.people.where((p)=>!p.isAdmin&&!p.isDeleted&&p.isActive&&
       (p.name.toLowerCase().contains(search.text.toLowerCase())||
        p.username.toLowerCase().contains(search.text.toLowerCase()))).toList();
-    final ownerCandidates=widget.store.people.where((p)=>
-      members.contains(p.id)&&_engineerCandidate(p)&&!permanentMembers.contains(p.id)).toList();
-    final ownerValue=ownerCandidates.any((p)=>p.id==responsibleEngineerId)
-      ?responsibleEngineerId:null;
+    final chosen=_engineers;
+    final engineerChoices=widget.store.people.where((p)=>_engineerCandidate(p)&&
+      (people.contains(p)||chosen.contains(p.id))).toList()
+      ..sort((a,b)=>a.name.compareTo(b.name));
     return Scaffold(body:SafeArea(child:Column(children:[
       AppPageHeader(title:widget.teamId==null?'Create new team':'Edit team',
         subtitle:'WORKFORCE MANAGEMENT'),
@@ -205,17 +223,20 @@ class _TeamEditorState extends State<TeamEditor>{
           decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),
             hintText:'Search by name or username')),
         const SizedBox(height:10),
-        if(people.any(_engineerCandidate))...[
-          const FormLabel('Engineers'),
-          const Text('Select engineers for team access and approvals.',
-            style:TextStyle(fontSize:12,color:cyMuted)),
-          for(final p in people.where(_engineerCandidate))
-            CheckboxListTile(key:ValueKey('team_engineer_${p.id}'),
-              contentPadding:EdgeInsets.zero,secondary:PersonAvatar(p),
-              title:Text(p.name),subtitle:Text('@${p.username}'),
-              value:members.contains(p.id),activeColor:cyOrange,
-              onChanged:(v)=>_toggleMember(p.id,v==true)),
-        ],
+        const FormLabel('Engineer (optional)'),
+        if(chosen.length>1)const InfoBanner(
+          'Choose one engineer to keep or select No engineer. Saving removes the other engineers from this team.'),
+        RadioGroup<String>(
+          groupValue:chosen.length>1?null:(chosen.firstOrNull??''),
+          onChanged:_selectEngineer,
+          child:Column(children:[
+            const RadioListTile<String>(key:Key('team_no_engineer'),value:'',
+              contentPadding:EdgeInsets.zero,title:Text('No engineer')),
+            for(final p in engineerChoices)
+              RadioListTile<String>(key:ValueKey('team_engineer_${p.id}'),
+                contentPadding:EdgeInsets.zero,secondary:PersonAvatar(p),
+                title:Text(p.name),subtitle:Text('@${p.username}'),value:p.id,activeColor:cyOrange),
+          ])),
         if(people.any((p)=>widget.store.isWorker(p)))const FormLabel('Workers'),
         for(final p in people.where((p)=>widget.store.isWorker(p)))
           Padding(padding:const EdgeInsets.only(bottom:8),child:CyCard(
@@ -246,23 +267,8 @@ class _TeamEditorState extends State<TeamEditor>{
             ]))),
         if(people.isEmpty)const EmptyPanel(title:'No matching users',
           message:'Create a worker account in Accounts, then return to this team.'),
-        if(permanentMembers.isNotEmpty)...[
-          const FormLabel('Responsible Engineer *'),
-          DropdownButtonFormField<String>(
-            key:ValueKey('team_engineer_${members.length}_${ownerValue??'none'}'),
-            initialValue:ownerValue,
-            isExpanded:true,
-            decoration:const InputDecoration(prefixIcon:Icon(Icons.engineering_rounded),
-              helperText:'The selected Engineer approves outside-site assignments.'),
-            hint:const Text('Choose an Engineer selected for this team'),
-            items:ownerCandidates.map((p)=>DropdownMenuItem<String>(
-              value:p.id,child:Text(p.name,overflow:TextOverflow.ellipsis))).toList(),
-            onChanged:(v)=>setState(()=>responsibleEngineerId=v)),
-          const SizedBox(height:8),
-          const InfoBanner('Permanent workers stay in this team. Another company, '
-            'site or publisher must obtain the responsible Engineer\'s approval '
-            'before publishing an outside-work notice.'),
-        ],
+        if(permanentMembers.isNotEmpty)const InfoBanner(
+          'Permanent workers can be saved without an engineer. Outside work requires the team engineer’s approval.'),
       ])),
       Container(color:Colors.white,padding:const EdgeInsets.fromLTRB(19,12,19,16),
         child:SizedBox(width:double.infinity,child:FilledButton.icon(
@@ -402,7 +408,7 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
     super.initState();
     final original=widget.store.group(widget.groupId).teamAssignments;
     selected=original.map((t)=>t.teamId).toSet();
-    roles={for(final t in original)t.teamId:t.role=='supervisor'?'member':t.role};
+    roles={for(final t in original)t.teamId:t.role=='supervisor'?'member':t.role=='engineer'?'auto':t.role};
     dates={for(final t in original)t.teamId:t.assignedOn};
     search=TextEditingController();
   }
@@ -553,9 +559,8 @@ class _AssignmentEditorState extends State<AssignmentEditor> {
                   decoration:const InputDecoration(
                     helperText:'Choose one Team Leader in Users & roles.',helperMaxLines:2),
                   items:const [
-                    DropdownMenuItem(value:'auto',child:Text('Registered engineers and members',overflow:TextOverflow.ellipsis)),
+                    DropdownMenuItem(value:'auto',child:Text('Team engineer and members',overflow:TextOverflow.ellipsis)),
                     DropdownMenuItem(value:'member',child:Text('All Members')),
-                    DropdownMenuItem(value:'engineer',child:Text('All Engineers')),
                   ],
                   onChanged:(v)=>setState(()=>roles[team.id]=v??'auto'),
                 ),

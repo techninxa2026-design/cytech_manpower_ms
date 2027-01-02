@@ -26,19 +26,21 @@ class Person {
 }
 class CrewTeam {
   CrewTeam({required this.id, required this.name, required this.description,
-    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId,this.leaderId});
+    required this.memberIds,this.permanentMemberIds=const [],this.permanentEngineerId,this.responsibleEngineerId,this.leaderId});
   final String id, name, description;
   final List<String> memberIds;
   final List<String> permanentMemberIds;
-  final String? permanentEngineerId,leaderId;
+  final String? permanentEngineerId,responsibleEngineerId,leaderId;
   factory CrewTeam.fromJson(Map<String, dynamic> m) => CrewTeam(
     id:m['id'] as String, name:m['name'] as String,
     description:(m['description'] ?? '') as String,
     memberIds:List<String>.from(m['memberIds'] as List? ?? []),
     permanentMemberIds:List<String>.from(m['permanentMemberIds'] as List? ?? []),
+    responsibleEngineerId:(m['responsibleEngineerId']??m['permanentEngineerId'])?.toString(),
     leaderId:m['leaderId']?.toString(),permanentEngineerId:m['permanentEngineerId']?.toString());
   Map<String,dynamic> toJson()=>{'id':id,'name':name,'description':description,
     'memberIds':memberIds,'permanentMemberIds':permanentMemberIds,
+    if(responsibleEngineerId!=null)'responsibleEngineerId':responsibleEngineerId,
     if(leaderId!=null)'leaderId':leaderId,'permanentEngineerId':permanentEngineerId};
 }
 class GroupMember {
@@ -71,13 +73,13 @@ class GroupTeamAssignment {
     if(includeRoles&&memberRoles!=null)'memberRoles':memberRoles
   };
 
-  String roleFor(Person person) {
+  String roleFor(Person person,{String? teamEngineer}) {
     if(!person.isActive||person.isDeleted||person.isAdmin)return '';
     // Only an approved room role can grant leadership. A registration role or
     // the old "all supervisors" team policy is never a leader appointment.
     final approved=memberRoles;
     final value=approved!=null?canonicalTeamRole(approved[person.id]??''):
-      role=='engineer'||role=='auto'&&canonicalTeamRole(person.requestedRole)=='engineer'
+      role=='engineer'&&teamEngineer==person.id||role=='auto'&&canonicalTeamRole(person.requestedRole)=='engineer'
         ?'engineer':'member';
     return const {'member','supervisor','engineer'}.contains(value)?value:'';
   }
@@ -392,8 +394,18 @@ class AppStore extends ChangeNotifier {
   List<String> get allTeamMemberIds=>teams.expand((t)=>t.memberIds).toSet().toList();
   List<CrewTeam> get visibleTeams=>isAdmin?teams:teams.where((t)=>t.memberIds.contains(currentUserId)).toList();
   List<WorkGroup> get visibleGroups=>isAdmin?groups:groups.where(canSee).toList();
+  bool isEngineerProfile(Person p)=>!p.isAdmin&&(
+    canonicalTeamRole(p.requestedRole)=='engineer'||
+    teams.any((t)=>t.responsibleEngineerId==p.id)||
+    groups.any((g)=>g.roleOf(p.id)=='engineer'));
+  bool isTeamEngineer(Person p)=>p.isActive&&!p.isDeleted&&isEngineerProfile(p);
+  String? engineerOf(CrewTeam team){
+    final selected=team.responsibleEngineerId??team.permanentEngineerId;
+    if(selected!=null&&team.memberIds.contains(selected))return selected;
+    return null;
+  }
   bool isWorker(Person p,{WorkGroup? group})=>p.isActive&&!p.isDeleted&&!p.isAdmin&&
-    canonicalTeamRole(p.requestedRole)!='engineer'&&
+    canonicalTeamRole(p.requestedRole)!='engineer'&&!teams.any((t)=>t.responsibleEngineerId==p.id)&&
     (group==null?!groups.any((g)=>g.roleOf(p.id)=='engineer'):group.roleOf(p.id)!='engineer');
 
   List<CrewTeam> get schedulingTeams {
@@ -459,7 +471,7 @@ class AppStore extends ChangeNotifier {
     if(isAdmin&&userId==currentUserId)return 'admin';
     if(!teams.any((t)=>t.id==teamId&&t.memberIds.contains(userId)))return '';
     final profile=people.where((p)=>p.id==userId).firstOrNull;
-    final role=profile==null?'':link.roleFor(profile);
+    final role=profile==null?'':link.roleFor(profile,teamEngineer:engineerOf(team(link.teamId)));
     if(role=='supervisor'&&leadershipConflict(userId,link.teamId)!=null)return 'member';
     return role;
   }
@@ -695,12 +707,19 @@ class AppStore extends ChangeNotifier {
     final selected=members.toSet();
     final permanent=(permanentMembers??old?.permanentMemberIds??[])
       .where(selected.contains).toSet().toList();
-    if(permanent.isNotEmpty&&(!selected.contains(permanentEngineerId)||
-       permanent.contains(permanentEngineerId)))throw StateError('Select a responsible Engineer in the team.');
+    final engineers=people.where((p)=>selected.contains(p.id)&&isTeamEngineer(p)).toList();
+    if(engineers.length>1)throw StateError('Choose at most one engineer for this team.');
+    final engineer=engineers.firstOrNull?.id;
+    if(permanentEngineerId!=null&&permanentEngineerId!=engineer){
+      throw StateError('Choose an engineer from this team.');
+    }
+    if(permanent.contains(engineer))throw StateError('Only workers can be permanent.');
     final item=CrewTeam(id:id??newId(),name:name.trim(),description:description.trim(),
       memberIds:members.toSet().toList(),
       permanentMemberIds:permanent,
-      permanentEngineerId:permanent.isEmpty?null:(permanentEngineerId??old?.permanentEngineerId));
+      responsibleEngineerId:engineer,
+      leaderId:selected.contains(old?.leaderId)?old?.leaderId:null,
+      permanentEngineerId:permanent.isEmpty?null:engineer);
     final index=teams.indexWhere((t)=>t.id==id);
     if(index<0){teams.insert(0,item);}else{teams[index]=item;}
     for(final g in groups.where((g)=>g.teamAssignments.any((t)=>t.teamId==item.id)).toList()){
@@ -763,7 +782,7 @@ class AppStore extends ChangeNotifier {
         final match=people.where((p)=>p.id==id&&p.isActive&&!p.isDeleted&&!p.isAdmin);
         if(match.isEmpty)continue;
         final candidate=match.first;
-        final role=link.roleFor(candidate);
+        final role=link.roleFor(candidate,teamEngineer:engineerOf(team));
         if(role=='supervisor'){
           if(assigned.any((pair)=>(pair.$1==team.id&&pair.$2!=id)||(pair.$2==id&&pair.$1!=team.id))){
             throw StateError('Each team can have one leader and each person can lead one team.');

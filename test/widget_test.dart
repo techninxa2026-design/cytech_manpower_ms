@@ -264,6 +264,27 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('team saves permanent workers with no engineer and limits assignment to one',()async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      void save(List<String> ids)=>store.saveTeam(id:'optional',name:'Optional',description:'',
+          members:['rafi',...ids],permanentMembers:['rafi']);
+      save([]);
+      expect(store.team('optional').permanentMemberIds,['rafi']);
+      expect(store.team('optional').responsibleEngineerId,isNull);
+      save(['fahim']);
+      expect(store.team('optional').responsibleEngineerId,'fahim');
+      expect(store.team('optional').permanentEngineerId,'fahim');
+      expect(()=>save(['fahim','sadia']),throwsStateError);
+      expect(store.team('optional').memberIds,['rafi','fahim']);
+      save(['sadia']);
+      expect(CrewTeam.fromJson(store.team('optional').toJson()).responsibleEngineerId,'sadia');
+      save([]);
+      expect(store.team('optional').permanentEngineerId,isNull);
+      expect(store.team('optional').permanentMemberIds,['rafi']);
+    }finally{store.dispose();}
+  });
+
   test('team permanent flags and owner survive serialization and can be removed',()async{
     final team=CrewTeam(id:'team-QA',name:'Field QA',description:'Test',
       memberIds:['fahim','rafi'],permanentMemberIds:['rafi'],
@@ -591,6 +612,31 @@ void main(){
     }finally{store.dispose();}
   });
 
+  test('Android team submission omits the former required engineer field',()async{
+    final api=_RecordingManpowerApi()..token='session-test';
+    final store=ProductionAppStore(api:api);
+    try{
+      await store.refresh();
+      await store.saveTeamRemote(name:'Optional',description:'',members:['worker1'],permanentMembers:['worker1']);
+      expect(api.lastTeamRequest?['permanentMemberIds'],['worker1']);
+      expect(api.lastTeamRequest?.containsKey('permanentEngineerId'),isFalse);
+    }finally{store.dispose();}
+  });
+
+  testWidgets('team cards use only the assigned engineer and the selected leader',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      final team=CrewTeam(id:'site',name:'Site Crew',description:'',
+        memberIds:['fahim','rafi'],leaderId:'rafi',responsibleEngineerId:'fahim');
+      store.teams.add(team);
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:TeamResponsibilities(
+        store:store,team:team))));
+      expect(find.text('Team Leader · Rafi Hasan'),findsOneWidget);
+      expect(find.text('Responsible Engineer · Fahim Ahmed'),findsOneWidget);
+      expect(find.textContaining('Sadia Noor'),findsNothing);
+    }finally{store.dispose();}
+  });
+
   testWidgets('permanent toggle is disabled until a worker joins the team',(tester)async{
     final store=AppStore();await store.initialize();store.enter(username:'admin');
     try{
@@ -610,6 +656,10 @@ void main(){
       tester.widget<Switch>(flag).onChanged!.call(true);
       await tester.pump();
       expect(tester.widget<Switch>(flag).value,isTrue);
+      await tester.drag(find.byType(ListView).first,const Offset(0,-190));
+      await tester.pumpAndSettle();
+      expect(find.text('Responsible Engineer *'),findsNothing);
+      expect(find.byType(DropdownButtonFormField<String>),findsNothing);
     }finally{store.dispose();}
   });
 
@@ -821,8 +871,11 @@ void main(){
     store.demoAs('fahim');expect(store.canPublish(store.group(id)),isTrue);
     store.demoAs('sadia');expect(store.canComplain(store.group(id)),isTrue);
     store.demoAs('admin');
+    expect(()=>store.saveTeam(id:'night-eng',name:'Safety Engineers',
+      description:'Updated team',members:['sadia','imran']),throwsStateError);
+    expect(store.group(id).roleOf('sadia'),'engineer');
     store.saveTeam(id:'night-eng',name:'Safety Engineers',
-      description:'Updated team',members:['sadia','imran']);
+      description:'Updated team',members:['imran']);
     expect(store.group(id).roleOf('imran'),'engineer');
     store.saveGroupTeams(id,[
       GroupTeamAssignment(teamId:'night-super',role:'member',memberRoles:const {'fahim':'supervisor'},assignedOn:'2026-11-14'),
@@ -1660,6 +1713,28 @@ void main(){
     expect(Person.fromJson(person.toJson()).isDeleted,isTrue);
   });
 
+  testWidgets('directory orders engineers before workers and filters sections',(tester)async{
+    final store=AppStore();await store.initialize();store.enter(username:'admin');
+    try{
+      await tester.pumpWidget(MaterialApp(theme:cytechTheme(),home:Scaffold(body:UsersCenter(store:store))));
+      await tester.pumpAndSettle();
+      final list=tester.widget<ListView>(find.byType(ListView).first);
+      final children=(list.childrenDelegate as SliverChildListDelegate).children;
+      int position(String key)=>children.indexWhere((c)=>c.key==ValueKey(key));
+      expect(position('account_fahim'),greaterThanOrEqualTo(0));
+      expect(position('account_fahim'),lessThan(position('account_rafi')));
+      expect(position('account_rafi'),lessThan(position('account_admin')));
+      await tester.enterText(find.byType(TextField).first,'Rafi Hasan');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('Engineers')),findsNothing);
+      expect(find.byKey(const ValueKey('Workers')),findsOneWidget);
+      expect(find.byKey(const ValueKey('account_rafi')),findsOneWidget);
+      await tester.enterText(find.byType(TextField).first,'no_account_xx');
+      await tester.pumpAndSettle();
+      expect(find.text('No users found.'),findsOneWidget);
+    }finally{store.dispose();}
+  });
+
   testWidgets('Admin users screen offers cleanup for legacy removed accounts',(tester)async{
     final store=AppStore();
     await store.initialize();store.enter(username:'admin');
@@ -1668,7 +1743,10 @@ void main(){
     await tester.pumpWidget(MaterialApp(theme:cytechTheme(),
       home:Scaffold(body:UsersCenter(store:store))));
     await tester.pumpAndSettle();
-    expect(find.text('One workforce.\nReal permissions.'),findsOneWidget);
+    expect(find.text('Users & roles'),findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Archived QA Worker'),200,
+      scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(find.text('Archived QA Worker'),findsOneWidget);
     expect(find.textContaining('This legacy account still occupies its username.'),findsOneWidget);
     expect(find.text('Permanently delete'),findsWidgets);

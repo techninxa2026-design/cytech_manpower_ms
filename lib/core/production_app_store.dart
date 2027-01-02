@@ -441,7 +441,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     await _submit(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'permanentEngineerId':permanentEngineerId,
+      if(permanentEngineerId!=null)'permanentEngineerId':permanentEngineerId,
     }));
   }
   @override void saveTeam({String? id, required String name,
@@ -450,7 +450,7 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
     _background(() => api.request('POST', '/teams', body: {
       'id': id, 'name': name, 'description': description, 'memberIds': members,
       'permanentMemberIds':permanentMembers,
-      'permanentEngineerId':permanentEngineerId,
+      if(permanentEngineerId!=null)'permanentEngineerId':permanentEngineerId,
     }));
   }
   Future<void> deleteTeamRemote(String id) async =>
@@ -749,6 +749,12 @@ class ProductionAppStore extends AppStore with WidgetsBindingObserver {
   }) async {
     if(!isAdmin)throw StateError('Administrator access required.');
     final approved=canonicalTeamRole(role);
+    if(approved=='engineer'){
+      final current=teams.where((t)=>t.id==teamId).firstOrNull?.responsibleEngineerId;
+      if(current!=null&&current!=userId){
+        throw StateError('This team already has an engineer. Change the engineer in Teams.');
+      }
+    }
     if(approved=='supervisor'){
       final issue=leadershipConflict(userId,teamId,groupId:groupId);
       if(issue!=null)throw StateError(issue);
